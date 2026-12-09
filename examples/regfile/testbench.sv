@@ -62,12 +62,13 @@ module testbench (
    /*AUTOWIRE*/
    // Beginning of automatic wires (for undeclared instantiated-module outputs)
    wire [1:0]           reg_prot;
+   wire [RW/8-1:0]      reg_wstrb;
    // End of automatics
 
    wire [AW-1:0]        reg_addr;
-   wire [RW-1:0]        reg_rddata;
+   wire [RW-1:0]        reg_rdata;
    wire                 reg_read;
-   wire [RW-1:0]        reg_wrdata;
+   wire [RW-1:0]        reg_wdata;
    wire                 reg_write;
    wire                 udev_resp_ready;
    wire [CW-1:0]        udev_resp_cmd;
@@ -128,28 +129,29 @@ module testbench (
    umi_regif(.reg_ready       (1'b1),
                .reg_err         (2'b0),
                /*AUTOINST*/
-               // Outputs
-               .udev_req_ready  (udev_req_ready),
-               .udev_resp_valid (udev_resp_valid),
-               .udev_resp_cmd   (udev_resp_cmd[CW-1:0]),
-               .udev_resp_dstaddr(udev_resp_dstaddr[AW-1:0]),
-               .udev_resp_srcaddr(udev_resp_srcaddr[AW-1:0]),
-               .udev_resp_data  (udev_resp_data[DW-1:0]),
-               .reg_write       (reg_write),
-               .reg_read        (reg_read),
-               .reg_addr        (reg_addr[AW-1:0]),
-               .reg_wrdata      (reg_wrdata[RW-1:0]),
-               .reg_prot        (reg_prot[1:0]),
-               // Inputs
-               .clk             (clk),
-               .nreset          (nreset),
-               .udev_req_valid  (udev_req_valid & initdone), // Templated
-               .udev_req_cmd    (udev_req_cmd[CW-1:0]),
-               .udev_req_dstaddr(udev_req_dstaddr[AW-1:0]),
-               .udev_req_srcaddr(udev_req_srcaddr[AW-1:0]),
-               .udev_req_data   (udev_req_data[DW-1:0]),
-               .udev_resp_ready (udev_resp_ready & initdone), // Templated
-               .reg_rddata      (reg_rddata[RW-1:0]));
+             // Outputs
+             .udev_req_ready    (udev_req_ready),
+             .udev_resp_valid   (udev_resp_valid),
+             .udev_resp_cmd     (udev_resp_cmd[CW-1:0]),
+             .udev_resp_dstaddr (udev_resp_dstaddr[AW-1:0]),
+             .udev_resp_srcaddr (udev_resp_srcaddr[AW-1:0]),
+             .udev_resp_data    (udev_resp_data[DW-1:0]),
+             .reg_write         (reg_write),
+             .reg_read          (reg_read),
+             .reg_addr          (reg_addr[RAW-1:0]),
+             .reg_wdata         (reg_wdata[RW-1:0]),
+             .reg_wstrb         (reg_wstrb[RW/8-1:0]),
+             .reg_prot          (reg_prot[1:0]),
+             // Inputs
+             .clk               (clk),
+             .nreset            (nreset),
+             .udev_req_valid    (udev_req_valid & initdone), // Templated
+             .udev_req_cmd      (udev_req_cmd[CW-1:0]),
+             .udev_req_dstaddr  (udev_req_dstaddr[AW-1:0]),
+             .udev_req_srcaddr  (udev_req_srcaddr[AW-1:0]),
+             .udev_req_data     (udev_req_data[DW-1:0]),
+             .udev_resp_ready   (udev_resp_ready & initdone), // Templated
+             .reg_rdata         (reg_rdata[RW-1:0]));
 
    ///////////////////////////////////////////
    // Support circutry
@@ -158,11 +160,15 @@ module testbench (
    // Register array
    reg     [RW-1:0] regs[REGS-1:0];
 
+   integer b;
+
     always @(posedge clk)
       if(reg_write)
-        regs[reg_addr[2+:$clog2(REGS)]] <= reg_wrdata[RW-1:0];
+        for (b = 0; b < RW/8; b = b + 1)
+          if (reg_wstrb[b])
+            regs[reg_addr[2+:$clog2(REGS)]][8*b+:8] <= reg_wdata[8*b+:8];
 
-   assign reg_rddata[RW-1:0] = regs[reg_addr[2+:$clog2(REGS)]];
+   assign reg_rdata[RW-1:0] = regs[reg_addr[2+:$clog2(REGS)]];
 
    ///////////////////////////////////////////
    // Switchboard setup

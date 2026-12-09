@@ -64,6 +64,7 @@ module testbench (
    /*AUTOWIRE*/
    // Beginning of automatic wires (for undeclared instantiated-module outputs)
    wire [1:0]           reg_prot;
+   wire [RW/8-1:0]      reg_wstrb;
    // End of automatics
 
    wire [AW-1:0]        reg_addr;
@@ -146,6 +147,7 @@ module testbench (
              .reg_read          (reg_read),
              .reg_addr          (reg_addr[RAW-1:0]),
              .reg_wdata         (reg_wdata[RW-1:0]),
+             .reg_wstrb         (reg_wstrb[RW/8-1:0]),
              .reg_prot          (reg_prot[1:0]),
              // Inputs
              .clk               (clk),
@@ -165,9 +167,13 @@ module testbench (
    // Register array
    reg     [RW-1:0] regs[REGS-1:0];
 
+   integer b;
+
     always @(posedge clk)
       if(reg_write)
-        regs[reg_addr[2+:$clog2(REGS)]] <= reg_wdata[RW-1:0];
+        for (b = 0; b < RW/8; b = b + 1)
+          if (reg_wstrb[b])
+            regs[reg_addr[2+:$clog2(REGS)]][8*b+:8] <= reg_wdata[8*b+:8];
 
    assign reg_rdata[RW-1:0] = regs[reg_addr[2+:$clog2(REGS)]];
 

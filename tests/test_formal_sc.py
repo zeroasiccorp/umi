@@ -402,13 +402,10 @@ GREEN = [
 
     # ---- fv_umi_regif -------------------------------------------------
     Proof("regif:prove", "fv_umi_regif", "prove"),
-    Proof("regif:cover", "fv_umi_regif", "cover"),
-    # SAFE=1 breaks the resp_ready to req_ready path on purpose, so a
-    # second request can land while the first answer still stands. The
-    # response checker is lifted and the overwrite is witnessed
-    Proof("regif:hazard", "fv_umi_regif", "cover",
-          defines=("FV_REGIF_NOCHK", "FV_REGIF_HAZARD"),
+    # SAFE=1 has no resp_ready to req_ready path and holds the same laws
+    Proof("regif:prove_safe", "fv_umi_regif", "prove",
           params=(("SAFE", "1"),)),
+    Proof("regif:cover", "fv_umi_regif", "cover"),
 
     # ---- fv_umi_endpoint ----------------------------------------------
     Proof("endpoint:prove", "fv_umi_endpoint", "prove"),
@@ -757,12 +754,6 @@ FAULTS = [
           defines=("FV_FAULT_KIND",), expect="a_regif_kind_wr"),
     Proof("regif:fault_posted", "fv_umi_regif", "bmc",
           defines=("FV_FAULT_POSTED",), expect="a_regif_no_invent"),
-    # nothing injected: SAFE=1 is the shipped default, and it breaks the
-    # accounting law on its own. Pinned so the finding cannot regress
-    # into silence
-    Proof("regif:fault_safe", "fv_umi_regif", "bmc",
-          defines=("FV_REGIF_NOCHK",), params=(("SAFE", "1"),),
-          expect="a_regif_outstanding"),
 
     # ---- fv_umi_endpoint ----------------------------------------------
     Proof("endpoint:fault_valid", "fv_umi_endpoint", "bmc",

@@ -93,6 +93,7 @@ module lumi_regs
    // Beginning of automatic wires (for undeclared instantiated-module outputs)
    wire [1:0]           reg_prot;
    wire                 reg_read;
+   wire [RW/8-1:0]      reg_wstrb;
    // End of automatics
 
    // registers
@@ -280,6 +281,7 @@ module lumi_regs
               .reg_read         (reg_read),
               .reg_addr         (reg_addr[RAW-1:0]),
               .reg_wdata        (reg_wdata[RW-1:0]),
+              .reg_wstrb        (reg_wstrb[RW/8-1:0]),
               .reg_prot         (reg_prot[1:0]),
               // Inputs
               .clk              (clk),
