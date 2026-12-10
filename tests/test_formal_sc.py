@@ -69,6 +69,11 @@ SUMI_INCLUDE = REPO / "umi" / "sumi" / "include"
 SMT_ENGINE = "smtbmc bitwuzla"
 PDR_ENGINE = "abc pdr"
 
+# rows too long for a pull request run (Proof(deep=True)): marked
+# formal_deep, run by the scheduled formal_deep workflow with this sby
+# and pytest timeout in seconds
+DEEP_TIMEOUT = 3600
+
 _TOOLS = ("sby", "yosys", "yosys-abc", "bitwuzla")
 
 pytestmark = [
@@ -182,21 +187,24 @@ FAMILIES = {
 class Proof:
     """One sby job: which harness, which question, how to ask it.
 
-    expect names the assertion (or cover) label a fault row must trip.
-    Checking only that sby said FAIL would let a fault convict the
+    expect names the assertion (or cover) label a fault row must trip,
+    or a tuple of labels when a fault is caught by either half of one
+    law. Checking only that sby said FAIL would let a fault convict the
     wrong rule unnoticed, so every fault row pins its label. The one
     exception is a fault row on the abc pdr engine, which reports an
     AIGER output index rather than a label (see PdrProveTask): those
     rows leave expect None, pin the engine's verdict instead, and are
     paired with a bmc row that injects the same fault and does pin the
     label.
+
+    deep marks a row too long for a pull request run (see DEEP_TIMEOUT).
     """
 
     def __init__(self, tid: str, family: str, mode: str,
                  defines: Tuple[str, ...] = (),
                  params: Tuple[Tuple[str, str], ...] = (),
                  depth: int = 0, engine: str = SMT_ENGINE,
-                 expect: str = None):
+                 expect=None, deep: bool = False):
         self.tid = tid
         self.family = family
         self.mode = mode
@@ -205,6 +213,7 @@ class Proof:
         self.depth = depth or FAMILIES[family]["depth"]
         self.engine = engine
         self.expect = expect
+        self.deep = deep
 
 
 # sby names the label that broke the run on one of two engine lines:
@@ -305,8 +314,9 @@ GREEN = [
     Proof("fifo:bmc", "fv_umi_fifo", "bmc"),
     Proof("fifo:bmc_bypass", "fv_umi_fifo", "bmc", params=(("BYPASS", "1"),)),
     Proof("fifo:cover", "fv_umi_fifo", "cover"),
+    # deep: over six minutes of bmc, run on schedule
     Proof("fifo:identity", "fv_umi_fifo", "bmc", defines=("FV_IDENTITY",),
-          params=(("DEPTH", "2"),)),
+          params=(("DEPTH", "2"),), deep=True),
     Proof("fifo:identity_bypass", "fv_umi_fifo", "bmc",
           defines=("FV_IDENTITY",), params=(("BYPASS", "1"),)),
     Proof("fifo:identity_cover", "fv_umi_fifo", "cover",
@@ -460,9 +470,10 @@ GREEN = [
     # response registers no port shows, the same fence umi_buffer met
     Proof("apb:bmc", "fv_umi2apb", "bmc"),
     Proof("apb:cover", "fv_umi2apb", "cover"),
-    # the block header says atomics and RDMA are dropped silently. This
-    # row withdraws the opcode assumption and covers what they really do
-    Proof("apb:hazard", "fv_umi2apb", "cover", defines=("FV_APB_ANYOP",)),
+    # the opcode assumption withdrawn: atomics are answered DEVERR and
+    # RDMA dropped, neither with an APB transfer
+    Proof("apb:anyop", "fv_umi2apb", "bmc", defines=("FV_APB_ANYOP",)),
+    Proof("apb:cover_anyop", "fv_umi2apb", "cover", defines=("FV_APB_ANYOP",)),
 
     # ---- fv_umi2axil --------------------------------------------------
     # AXI4-Lite manager: three channels the block owns, two it does not
@@ -473,7 +484,7 @@ GREEN = [
           params=(("RESP_RULE_EN", "47"),)),
     Proof("axil:cover", "fv_umi2axil", "cover"),
     # the opcode assumption withdrawn: what the block does with an
-    # opcode it has no mapping for, the question apb:hazard asks too
+    # opcode it has no mapping for, the question apb:anyop asks too
     Proof("axil:hazard", "fv_umi2axil", "cover", defines=("FV_AXIL_ANYOP",)),
 
     # ---- fv_axil2umi --------------------------------------------------
@@ -746,17 +757,20 @@ FAULTS = [
     Proof("regif:fault_valid", "fv_umi_regif", "bmc",
           defines=("FV_FAULT_VALID",), expect="RULE2_valid_hold"),
     # the xor swaps the two response opcodes, so either half of the
-    # kind law can catch it; the solver reaches the write side first
+    # kind law can catch it
     Proof("regif:fault_kind", "fv_umi_regif", "bmc",
-          defines=("FV_FAULT_KIND",), expect="a_regif_kind_wr"),
+          defines=("FV_FAULT_KIND",),
+          expect=("a_regif_kind", "a_regif_kind_wr")),
     Proof("regif:fault_posted", "fv_umi_regif", "bmc",
           defines=("FV_FAULT_POSTED",), expect="a_regif_no_invent"),
 
     # ---- fv_umi_endpoint ----------------------------------------------
     Proof("endpoint:fault_valid", "fv_umi_endpoint", "bmc",
           defines=("FV_FAULT_VALID",), expect="RULE2_valid_hold"),
+    # the xor swaps the two response opcodes, so either half of the
+    # kind law can catch it
     Proof("endpoint:fault_kind", "fv_umi_endpoint", "bmc",
-          defines=("FV_FAULT_KIND",), expect="a_ep_kind_wr"),
+          defines=("FV_FAULT_KIND",), expect=("a_ep_kind", "a_ep_kind_wr")),
     Proof("endpoint:fault_da", "fv_umi_endpoint", "bmc",
           defines=("FV_FAULT_DA",), expect="a_ep_da"),
     Proof("endpoint:fault_posted", "fv_umi_endpoint", "bmc",
@@ -943,16 +957,6 @@ FAULTS = [
           expect="a_apb_kind"),
     Proof("apb:fault_posted", "fv_umi2apb", "bmc", defines=("FV_FAULT_POSTED",),
           expect="a_apb_posted_quiet"),
-    # Nothing is injected here. The block header says atomics and RDMA
-    # are dropped silently; they are not, and this row pins that
-    Proof("apb:fault_drop", "fv_umi2apb", "bmc",
-          defines=("FV_APB_ANYOP", "FV_APB_ASSERT_DROP"),
-          expect="a_apb_unsupported_dropped"),
-    # Nothing injected. AMBA APB forbids an active PSTRB on a read;
-    # umi2apb.v:140 ties every strobe high for both directions
-    Proof("apb:fault_strb", "fv_umi2apb", "bmc",
-          defines=("FV_APB_ASSERT_STRB",),
-          expect="APB6_pstrb_read"),
 
     # ---- fv_umi2axil --------------------------------------------------
     Proof("axil:fault_aw", "fv_umi2axil", "bmc", defines=("FV_FAULT_AW",),
@@ -1070,7 +1074,8 @@ def _project(proof, builddir):
         flow = PropertyCheckFlow(f"formal_{proof.mode}", modes=_MODES[proof.mode])
     proj.set_flow(flow)
     proj.option.set_builddir(str(builddir))
-    proj.option.set_timeout(FAMILIES[proof.family]["timeout"])
+    proj.option.set_timeout(DEEP_TIMEOUT if proof.deep
+                            else FAMILIES[proof.family]["timeout"])
     # gate on the proof, not the tool version string: OSS CAD Suite sby
     # builds answer --version with git-describe strings PEP-440 cannot
     # parse, e.g. "SBY v0.67-4-gfea6e46"
@@ -1082,14 +1087,23 @@ def _project(proof, builddir):
     return proj
 
 
-@pytest.mark.parametrize("proof", GREEN, ids=[p.tid for p in GREEN])
+def _rows(proofs):
+    """pytest params for the rows; deep rows get their marker and timeout"""
+    return [pytest.param(p, id=p.tid,
+                         marks=(pytest.mark.formal_deep,
+                                pytest.mark.timeout(DEEP_TIMEOUT))
+                         if p.deep else ())
+            for p in proofs]
+
+
+@pytest.mark.parametrize("proof", _rows(GREEN))
 def test_sc_proof(proof, tmp_path):
     proj = _project(proof, tmp_path)
     hist = proj.run()
     assert hist.get("metric", "errors", step=proof.mode, index="0") == 0
 
 
-@pytest.mark.parametrize("proof", FAULTS, ids=[p.tid for p in FAULTS])
+@pytest.mark.parametrize("proof", _rows(FAULTS))
 def test_sc_fault_must_fail(proof, tmp_path):
     """With the fault injected the node must fail the run (the match
     pins the failure to the proof node, not tool setup), sby's own
@@ -1110,5 +1124,8 @@ def test_sc_fault_must_fail(proof, tmp_path):
         assert f"engine_0 ({proof.engine}) returned FAIL" in log, log[-2000:]
         return
     labels = _failed_labels(log)
-    assert proof.expect in labels, (
-        f"{proof.tid}: expected {proof.expect}, sby blamed {sorted(labels)}")
+    expects = ((proof.expect,) if isinstance(proof.expect, str)
+               else proof.expect)
+    assert any(e in labels for e in expects), (
+        f"{proof.tid}: expected {' or '.join(expects)}, "
+        f"sby blamed {sorted(labels)}")

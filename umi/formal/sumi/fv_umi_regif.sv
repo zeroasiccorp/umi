@@ -55,9 +55,9 @@
  *   regif:prove            all laws, unbounded
  *   regif:cover            witnesses: expect all reached
  *   regif:fault_valid      must FAIL, chk_resp.RULE2_valid_hold
- *   regif:fault_kind       must FAIL, a_regif_kind_wr (the xor
- *                          swaps the two response opcodes, so either
- *                          half of the kind law can catch it)
+ *   regif:fault_kind       must FAIL, a_regif_kind or a_regif_kind_wr
+ *                          (the xor swaps the two response opcodes, so
+ *                          either half of the kind law can catch it)
  *   regif:fault_posted     must FAIL, a_regif_no_invent
  *
  ******************************************************************************/

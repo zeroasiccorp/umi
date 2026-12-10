@@ -93,9 +93,9 @@
  *                          wrapping counters does not close by induction
  *   endpoint:cover         witnesses: expect all reached
  *   endpoint:fault_valid   must FAIL, chk_resp.RULE2_valid_hold
- *   endpoint:fault_kind    must FAIL, a_ep_kind_wr (the xor swaps
- *                          the two response opcodes, so either half
- *                          of the kind law can catch it)
+ *   endpoint:fault_kind    must FAIL, a_ep_kind or a_ep_kind_wr (the
+ *                          xor swaps the two response opcodes, so
+ *                          either half of the kind law can catch it)
  *   endpoint:fault_da      must FAIL, a_ep_da
  *   endpoint:fault_posted  must FAIL, a_ep_outstanding -- a posted
  *                          write given a reply
