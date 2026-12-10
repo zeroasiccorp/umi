@@ -63,11 +63,11 @@
  * request's SRCADDR and back) and the PPROT mapping are single assigns
  * off registered request fields; asserting each against its own
  * expression would be the code read back rather than a check of it.
- * Read data carriage is likewise a single zero-extended assign.
+ * Read data carriage is likewise a single assign.
  *
  * SCOPE. One clock: umi2apb is single-domain by construction, so this
- * is the whole design rather than a simplification. RW-aligned accesses
- * of at most RW bits are the supported set per the block header, and
+ * is the whole design rather than a simplification. DW-aligned accesses
+ * of at most DW bits are the supported set per the block header, and
  * the harness assumes that shape.
  *
  * ROWS (tests/test_formal_sc.py):
@@ -92,8 +92,7 @@
 module fv_umi2apb #(
     parameter CW  = 32,
     parameter AW  = 64,
-    parameter DW  = 256,
-    parameter RW  = 64,
+    parameter DW  = 64,
     parameter RAW = 64
 ) (
     input wire clk
@@ -124,7 +123,7 @@ module fv_umi2apb #(
 
     // APB completer answers when it likes, with any data
     (* anyseq *) wire          pready;
-    (* anyseq *) wire [RW-1:0] prdata;
+    (* anyseq *) wire [DW-1:0] prdata;
     (* anyseq *) wire          pslverr;
 
     wire          req_ready;
@@ -137,13 +136,13 @@ module fv_umi2apb #(
     wire            penable;
     wire            pwrite;
     wire [RAW-1:0]  paddr;
-    wire [RW-1:0]   pwdata;
-    wire [RW/8-1:0] pstrb;
+    wire [DW-1:0]   pwdata;
+    wire [DW/8-1:0] pstrb;
     wire [2:0]      pprot;
     wire            psel;
 
     umi2apb #(
-        .AW (AW), .CW (CW), .DW (DW), .RW (RW), .RAW (RAW)
+        .AW (AW), .CW (CW), .DW (DW), .RAW (RAW)
     ) dut (
         .apb_nreset       (nreset),
         .apb_pclk         (clk),
@@ -185,7 +184,7 @@ module fv_umi2apb #(
     );
 
     // ----------------------------------------------------------------
-    // the request shape the block header supports: an RW-wide aligned
+    // the request shape the block header supports: a DW-wide aligned
     // single-beat access. Wider or unaligned requests are outside the
     // block's stated contract.
     // ----------------------------------------------------------------
@@ -194,7 +193,7 @@ module fv_umi2apb #(
     wire [4:0] req_op   = req_cmd[UMI_OPCODE_MSB:UMI_OPCODE_LSB];
 
     always @(*) begin
-        m_apb_size  : assume ((32'd1 << req_size) <= (RW / 8));
+        m_apb_size  : assume ((32'd1 << req_size) <= (DW / 8));
         m_apb_len   : assume (req_len == 8'd0);
         m_apb_align : assume ((req_dstaddr
                                & (({{(AW-1){1'b0}}, 1'b1} << req_size)
@@ -242,8 +241,8 @@ module fv_umi2apb #(
     reg            setup_d, access_d, pready_d;
     reg            psel_d, penable_d;
     reg [RAW-1:0]  paddr_s;
-    reg [RW-1:0]   pwdata_s;
-    reg [RW/8-1:0] pstrb_s;
+    reg [DW-1:0]   pwdata_s;
+    reg [DW/8-1:0] pstrb_s;
     reg [2:0]      pprot_s;
     reg            pwrite_s;
 
@@ -412,7 +411,7 @@ module fv_umi2apb #(
     // ACCESS, which is a different obligation and is met.
     always @(posedge clk)
         if (nreset & f_past_exists & access)
-            APB6_pstrb_read : assert (pwrite || (pstrb == {(RW/8){1'b0}}));
+            APB6_pstrb_read : assert (pwrite || (pstrb == {(DW/8){1'b0}}));
 `endif
 
 `ifdef FV_APB_ANYOP

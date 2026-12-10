@@ -29,7 +29,7 @@ class UMI2APBEnv:
         self.mem_size = mem_size
         self.umi_valid_gen = umi_valid_gen
 
-        self.data_width = int(dut.RW.value)  # default of 64
+        self.data_width = int(dut.DW.value)  # default of 64
         self.addr_width = int(dut.AW.value)  # default of 64
         self.data_size = self.data_width // 8
 

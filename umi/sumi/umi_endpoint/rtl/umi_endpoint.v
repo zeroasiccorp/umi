@@ -20,8 +20,8 @@
  * - It can only receive UMI requests that require a single response beat.
  * - (udev_req_cmd.len + 1)*(1 << udev_req_cmd.size) <= DW/8.
  * - Exclusive access (README 3.3.8):
- *   - EXEN=0: no exclusive access support. An exclusive read returns
- *     ERR=OK, an exclusive write returns ERR=OK and is not written.
+ *   - EXEN=0: no exclusive access support, EX is ignored. An exclusive
+ *     read or write is executed as a normal one and returns ERR=OK.
  *   - EXEN=1: one reservation per HOSTID (umi_exclusive). An exclusive
  *     read returns ERR=EXOK, an exclusive write is written and returns
  *     ERR=EXOK only with a matching reservation, otherwise it returns
@@ -220,7 +220,7 @@ module umi_endpoint
 
    assign loc_read   = cmd_read & udev_req_valid & ~request_stall;
    assign loc_write  = (cmd_write | cmd_write_posted) & udev_req_valid & ~request_stall &
-                       ~(cmd_write & loc_ex & (ex_err[1:0] != 2'b01));
+                       ~((EXEN != 0) & cmd_write & loc_ex & (ex_err[1:0] != 2'b01));
    assign loc_atomic = cmd_atomic & udev_req_valid & ~request_stall;
    assign loc_resp   = (cmd_read | cmd_write | cmd_atomic) & udev_req_valid & loc_ready & ~request_stall;
 

@@ -17,34 +17,53 @@
  *
  * Documentation:
  *
- * - The module translates a UMI request into a simple register interface.
- * - Reads requests consume two cycles.
- * - Read data must return on same cycle immediately (no pipeline)
- * - Only read/writes/posted <= DW is supported.
- * - No atomics support
- * - This module can check if the incoming access is within the designated
- *   address range by setting the GRPOFFSET, GRPAW, and GRPID parameter.
- *   The address range [GRPOFFSET+:GRPAW] is checked against GRPID for a
- *   match. To disable the check, set the GRPAW to 0.
+ * - The module translates a UMI request into a simple register interface
+ *   of DW-bit registers at DW/8-byte aligned addresses.
  *
- * Demo:
+ * - Supported: REQ_READ, REQ_WRITE and REQ_POSTED of one register,
+ *   2^SIZE = DW/8, LEN = 0, at an address aligned to DW/8. Each is one
+ *   register cycle in the accept cycle. reg_wdata is udev_req_data and
+ *   the response data is reg_rdata. On a wider bus the interconnect
+ *   narrows the request and zero extends the response (UMI data is LSB
+ *   aligned).
  *
- * >> iverilog umi_regif.v -DTB_UMI_REGIF -y . -I.
- * >> ./a.out
+ * - reg_addr is the byte address of the register (low bits zero). Read
+ *   data must return in the same cycle as reg_read (no pipeline). A
+ *   request is held until reg_ready is high.
+ *
+ * - Errors: any other read or write (SIZE, LEN or alignment) gets DEVERR.
+ *   It is not blocked: it still makes its register cycle, a full register
+ *   at reg_addr, so the register may be updated. A REQ_POSTED of that
+ *   kind is written the same way, without a response. Every REQ_ATOMIC
+ *   gets DEVERR with no register cycle. reg_err[1] in the register cycle
+ *   is returned as the error. A response with ERR = DEVERR
+ *   carries no data (0). All other request opcodes are dropped without a
+ *   response.
+ *
+ * - Exclusive access is not supported and EX is ignored (README 3.3.8):
+ *   an exclusive read or write is executed as a normal one and answered
+ *   OK.
+ *
+ * - Address decode is the fabric's: every request that reaches the
+ *   module is executed on the low RAW address bits.
+ *
+ * - One request per cycle: a new request is accepted in the cycle the
+ *   previous response is taken. udev_req_ready depends combinationally on
+ *   udev_resp_ready (as in umi_endpoint); the integrator must not make
+ *   udev_resp_ready depend combinationally on udev_req_ready (insert a
+ *   umi_buffer stage if a fabric would).
+ *
+ * - Parameters: DW, the register width, is a power of two, DW >= 16.
+ *   CW = 32.
  *
  *****************************************************************************/
 
 module umi_regif
-  #(parameter RW = 32,        // register data width (RW<=DW)
-    parameter RAW = 32,       // register address width (RAW<=AW)
-    parameter GRPOFFSET = 24, // group address offset
-    parameter GRPAW = 0,      // group address width
-    parameter GRPID = 0,      // group ID
-    parameter SAFE = 1,       // 1: no combinatorial path, low performance
+  #(parameter RAW = 32,       // register address width (RAW<=AW)
     // umi standard parameters
     parameter CW = 32,        // command width
     parameter AW = 64,        // address width
-    parameter DW = 64         // data width
+    parameter DW = 32         // data and register width
     )
    (// clk, reset
     input               clk,       //clk
@@ -57,68 +76,75 @@ module umi_regif
     input [DW-1:0]      udev_req_data,
     output              udev_req_ready,
     output reg          udev_resp_valid,
-    output reg [CW-1:0] udev_resp_cmd,
+    output [CW-1:0]     udev_resp_cmd,
     output reg [AW-1:0] udev_resp_dstaddr,
     output reg [AW-1:0] udev_resp_srcaddr,
-    output reg [DW-1:0] udev_resp_data,
+    output [DW-1:0]     udev_resp_data,
     input               udev_resp_ready,
     // single-port register interface
     output              reg_write, // write enable
     output              reg_read,  // read request
-    output [RAW-1:0]    reg_addr,  // address
-    output [RW-1:0]     reg_wdata, // write data
+    output [RAW-1:0]    reg_addr,  // register byte address
+    output [DW-1:0]     reg_wdata, // write data
     output [1:0]        reg_prot,  // protection
-    input [RW-1:0]      reg_rdata, // read data
+    input [DW-1:0]      reg_rdata, // read data
     input [1:0]         reg_err,   // device error
     input               reg_ready  // device is ready
     );
 
 `include "umi_messages.vh"
 
-   // local state
-   reg udev_req_safe_ready;
+   localparam RAL = $clog2(DW / 8);      // register byte offset bits
 
+   localparam [2:0] RSZ = RAL[2:0];      // SIZE of a register access
+
+   // local state
+   reg [CW-1:27]     hdr_hi;             // request command, hostid
+   reg [24:5]        hdr_lo;             // request command, size to ex
+   reg [4:0]         rop_r;              // response opcode
+   reg [1:0]         err_r;              // response error
+   reg [DW-1:0]      rdata_r;            // response data
 
    // local wires
-   wire [CW-1:0] resp_cmd;
-   wire          cmd_read;
-   wire          cmd_write;
-   wire          cmd_posted;
-   wire          cmd_atomic;
-   wire          match;
-   wire          beat;
+   wire [4:0]        req_opcode;
+   wire [2:0]        req_size;
+   wire [7:0]        req_len;
+   wire              cmd_read;
+   wire              cmd_write;
+   wire              cmd_posted;
+   wire              cmd_atomic;
+   wire              legal;
+   wire              beat;
+   wire              respond;
+   wire [1:0]        err_req;
+   wire [1:0]        err_cur;
 
    //######################################
    // UMI Request
    //######################################
 
-   generate
-     if (GRPAW != 0)
-       assign match = (udev_req_dstaddr[GRPOFFSET+:GRPAW] == GRPID[GRPAW-1:0]);
-     else
-       assign match = 1'b1;
-   endgenerate
+   assign req_opcode = udev_req_cmd[UMI_OPCODE_MSB:UMI_OPCODE_LSB];
+   assign req_size   = udev_req_cmd[UMI_SIZE_MSB:UMI_SIZE_LSB];
+   assign req_len    = udev_req_cmd[UMI_LEN_MSB:UMI_LEN_LSB];
 
-   assign cmd_read = (udev_req_cmd[4:0]==UMI_REQ_READ);
-   assign cmd_write = (udev_req_cmd[4:0]==UMI_REQ_WRITE);
-   assign cmd_posted = (udev_req_cmd[4:0]==UMI_REQ_POSTED);
-   assign cmd_atomic = (udev_req_cmd[4:0]==UMI_REQ_ATOMIC);
+   assign cmd_read   = (req_opcode == UMI_REQ_READ);
+   assign cmd_write  = (req_opcode == UMI_REQ_WRITE);
+   assign cmd_posted = (req_opcode == UMI_REQ_POSTED);
+   assign cmd_atomic = (req_opcode == UMI_REQ_ATOMIC);
 
-    // single cycle stall on every ready
-   always @ (posedge clk or negedge nreset)
-     if(!nreset)
-       udev_req_safe_ready <= 1'b0;
-     else if (udev_req_valid & udev_req_ready)
-       udev_req_safe_ready <= 1'b0;
-     else
-       udev_req_safe_ready <= 1'b1;
+   // one register, aligned
+   assign legal   = (req_size == RSZ) & (req_len == 8'h00) &
+                    ~|udev_req_dstaddr[RAL-1:0];
 
-   // The unsafe combinatorial path from resp_ready-->req_ready has the
-   // potential of causing cominatiro loops in designs if the that are
-   if(SAFE)
-     assign udev_req_ready = reg_ready & udev_req_safe_ready;
-   else
-     assign udev_req_ready = reg_ready & (udev_resp_ready|~udev_resp_valid);
+   assign respond = cmd_read | cmd_write | cmd_atomic;
+
+   // an unsupported request is flagged in the response (not blocked)
+   assign err_req = (cmd_atomic | ~legal) ? 2'b10 : // DEVERR
+                                            2'b00;
+
+   // a new request while the previous response is being taken
+   assign udev_req_ready = reg_ready &
+                           (udev_resp_ready | ~udev_resp_valid);
 
    // request accepted
    assign beat = udev_req_valid & udev_req_ready;
@@ -127,221 +153,47 @@ module umi_regif
    // Register Interface
    //######################################
 
-   assign reg_write = (cmd_write | cmd_posted) & beat;
-   assign reg_read = cmd_read & beat;
-   assign reg_addr[RAW-1:0] = udev_req_dstaddr[RAW-1:0];
-   assign reg_wdata[RW-1:0] = udev_req_data[RW-1:0];
-   assign reg_prot[1:0] = udev_req_cmd[21:20];
+   assign reg_write = beat & (cmd_write | cmd_posted);
+   assign reg_read  = beat & cmd_read;
+   assign reg_addr  = {udev_req_dstaddr[RAW-1:RAL], {RAL{1'b0}}};
+   assign reg_wdata = udev_req_data;
+   assign reg_prot  = udev_req_cmd[UMI_PROT_MSB:UMI_PROT_LSB];
 
    //######################################
    // UMI Response
    //######################################
 
-   //1. Set on incoming valid read
-   //2. Keep high as long as incoming read is set
-   //3. If no incoming read and output is ready, clear
+   // the request error wins over the device error
+   assign err_cur = err_req[1]                            ? err_req :
+                    ((reg_read | reg_write) & reg_err[1]) ? reg_err :
+                                                            2'b00;
+
+   //1. Set when an answered request is accepted
+   //2. If no new response and output is ready, clear
    always @(posedge clk or negedge nreset)
      if (!nreset)
        udev_resp_valid <= 1'b0;
-     else if (beat & (cmd_write | cmd_read))
+     else if (beat & respond)
        udev_resp_valid <= 1'b1;
-     else if (udev_resp_valid & udev_resp_ready)
+     else if (udev_resp_ready)
        udev_resp_valid <= 1'b0;
 
-   // read/write responses
-   assign resp_cmd[4:0] = (cmd_read)  ? UMI_RESP_READ :
-                          (cmd_write) ? UMI_RESP_WRITE :
-                                        5'b0;
-
-   assign resp_cmd[24:5] = udev_req_cmd[24:5];
-   assign resp_cmd[26:25] = reg_err[1:0];
-   assign resp_cmd[31:27] = udev_req_cmd[31:27];
-
-   // sample data on read/write
    always @ (posedge clk)
-     if (beat & (cmd_write | cmd_read))
+     if (beat)
        begin
-          udev_resp_cmd[CW-1:0]     <= resp_cmd;
-          udev_resp_dstaddr[AW-1:0] <= udev_req_srcaddr;
-          udev_resp_srcaddr[AW-1:0] <= udev_req_dstaddr;
-          udev_resp_data[DW-1:0]    <= {{(DW-RW){1'b0}},
-                                        reg_rdata[RW-1:0]};
+          hdr_hi            <= udev_req_cmd[CW-1:UMI_USER_MSB+1];
+          hdr_lo            <= udev_req_cmd[UMI_USER_LSB-1:UMI_OPCODE_MSB+1];
+          rop_r             <= cmd_write ? UMI_RESP_WRITE : UMI_RESP_READ;
+          err_r             <= err_cur;
+          rdata_r           <= (cmd_read & ~err_cur[1]) ? reg_rdata :
+                                                          {DW{1'b0}};
+          udev_resp_dstaddr <= udev_req_srcaddr;
+          udev_resp_srcaddr <= udev_req_dstaddr;
        end
+
+   // all fields but opcode and error are those of the request
+   assign udev_resp_cmd = {hdr_hi, err_r, hdr_lo, rop_r};
+
+   assign udev_resp_data = rdata_r;
 
 endmodule
-
-//#####################################################################
-// DEMO TESTBENCH
-//#####################################################################
-
-`ifdef TB_UMI_REGIF
-
-module tb();
- `include "umi_messages.vh"
-
-   parameter integer RW = 32;
-   parameter integer RAW = 32;
-   parameter integer DW = 64;
-   parameter integer AW = 64;
-   parameter integer CW = 32;
-   parameter integer CTRLW = 8;
-   parameter integer REGS = 512;
-   parameter integer PERIOD = 2;
-   parameter integer TIMEOUT = PERIOD * 100;
-
-   //######################################
-   // TEST
-   //######################################
-
-   // stimulus signals
-   reg             nreset;
-   reg             clk;
-   reg             sel_read;
-
-   wire [CW-1:0]   udev_req_cmd;
-   reg [DW-1:0]    udev_req_data;
-   reg [AW-1:0]    udev_req_dstaddr;
-   reg [AW-1:0]    udev_req_srcaddr;
-   reg             udev_req_valid;
-   reg             udev_resp_ready;
-
-   // control block
-   initial
-     begin
-        $timeformat(-9, 0, " ns", 20);
-        $dumpfile("dump.vcd");
-        $dumpvars();
-        #(TIMEOUT)
-        $finish;
-     end
-
-   // reset init
-   initial
-     begin
-        #(1)
-        nreset = 'b0;
-        clk = 'b0;
-        #(PERIOD * 10)
-        nreset = 1'b1;
-     end
-
-   // clock
-   always
-     #(PERIOD/2) clk = ~clk;
-
-   // legal valid generator
-   always @(posedge clk or negedge nreset)
-     if(~nreset)
-       begin
-          udev_req_valid  <= 1'b0;
-       end
-     else if(~udev_req_valid | (udev_req_valid & udev_req_ready))
-       begin
-          udev_req_valid <= $random;
-       end
-
-   // pushback
-   always @(posedge clk)
-     udev_resp_ready <= $random;
-
-   // write/read generator
-   always @(posedge clk or negedge nreset)
-     if(~nreset)
-       begin
-          udev_req_data <='b0;
-          udev_req_dstaddr <='b0;
-          udev_req_srcaddr <='b0;
-          sel_read <='b0;
-       end
-     else if(udev_req_valid & udev_req_ready)
-       begin
-          sel_read <= ~sel_read;
-          udev_req_data    <= sel_read ? udev_req_data + 'h4 : udev_req_data;
-          udev_req_dstaddr <= sel_read ? udev_req_dstaddr + 'h4 : udev_req_dstaddr;
-          udev_req_srcaddr <= sel_read ? udev_req_srcaddr + 'h4 : udev_req_srcaddr;
-       end
-
-   // flip-flopping write-read pattern
-   assign udev_req_cmd = sel_read ? {24'b0, 3'b011, UMI_REQ_READ}:
-                                    {24'b0, 3'b011, UMI_REQ_WRITE};
-
-   // reverse lookup
-   reg [127:0] 	  ascii;
-    always @*
-      begin
-         ascii = "unknown";
-         if (udev_resp_cmd[4:0]==UMI_RESP_READ)   ascii = "UMI_RESP_READ";
-         if (udev_resp_cmd[4:0]==UMI_RESP_WRITE)  ascii = "UMI_RESP_WRITE";
-      end
-
-   // capture responses
-   always @ (posedge clk)
-     if (udev_resp_valid & udev_resp_ready)
-       $display("(response) addr=%h, data=%h, cmd=%s",
-                udev_resp_srcaddr, udev_resp_data, ascii);
-
-   //######################################
-   // DUT
-   //######################################
-
-   wire [RW-1:0]       reg_rdata;
-   /*AUTOWIRE*/
-   // Beginning of automatic wires (for undeclared instantiated-module outputs)
-   wire [RAW-1:0]       reg_addr;
-   wire [1:0]           reg_prot;
-   wire                 reg_read;
-   wire [RW-1:0]        reg_wdata;
-   wire                 reg_write;
-   wire                 udev_req_ready;
-   wire [CW-1:0]        udev_resp_cmd;
-   wire [DW-1:0]        udev_resp_data;
-   wire [AW-1:0]        udev_resp_dstaddr;
-   wire [AW-1:0]        udev_resp_srcaddr;
-   wire                 udev_resp_valid;
-   // End of automatics
-   umi_regif #(.RAW(RAW),
-               .RW(RW),
-               .AW(AW),
-               .DW(DW),
-               .RW(CW))
-   umi_regif (.reg_ready        (1'b1),
-              .reg_err(2'b0),
-              /*AUTOINST*/
-              // Outputs
-              .udev_req_ready   (udev_req_ready),
-              .udev_resp_valid  (udev_resp_valid),
-              .udev_resp_cmd    (udev_resp_cmd[CW-1:0]),
-              .udev_resp_dstaddr(udev_resp_dstaddr[AW-1:0]),
-              .udev_resp_srcaddr(udev_resp_srcaddr[AW-1:0]),
-              .udev_resp_data   (udev_resp_data[DW-1:0]),
-              .reg_write        (reg_write),
-              .reg_read         (reg_read),
-              .reg_addr         (reg_addr[RAW-1:0]),
-              .reg_wdata        (reg_wdata[RW-1:0]),
-              .reg_prot         (reg_prot[1:0]),
-              // Inputs
-              .clk              (clk),
-              .nreset           (nreset),
-              .udev_req_valid   (udev_req_valid),
-              .udev_req_cmd     (udev_req_cmd[CW-1:0]),
-              .udev_req_dstaddr (udev_req_dstaddr[AW-1:0]),
-              .udev_req_srcaddr (udev_req_srcaddr[AW-1:0]),
-              .udev_req_data    (udev_req_data[DW-1:0]),
-              .udev_resp_ready  (udev_resp_ready),
-              .reg_rdata        (reg_rdata[RW-1:0]));
-
-   //######################################
-   // MEMORY
-   //######################################
-
-   reg     [RW-1:0] regs[REGS-1:0];
-
-   always @(posedge clk)
-     if(reg_write)
-       regs[reg_addr[2+:$clog2(REGS)]] <= reg_wdata[RW-1:0];
-
-   assign reg_rdata[RW-1:0] = regs[reg_addr[2+:$clog2(REGS)]];
-
-endmodule
-
-`endif

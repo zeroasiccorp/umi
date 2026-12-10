@@ -72,7 +72,7 @@
  * c_ram_wedge for the lock-up. The wedge cover is the one to look at:
  * it reaches a state where a request has been accepted, no port is
  * being offered an answer, and the request side has been shut for
- * several cycles. Same shape as the SAFE=1 row in fv_umi_regif.
+ * several cycles.
  *
  * BOUNDED. umi_ram is a composite: umi_mux in front, umi_memagent
  * behind it, and inside that a umi_endpoint, a umi_fifoflex and a real

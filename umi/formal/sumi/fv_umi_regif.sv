@@ -18,55 +18,33 @@
  * Documentation:
  *
  * - Proves umi_regif answers a register request with the right kind of
- *   response and keeps the SUMI handshake on the response channel --
- *   and shows where that second claim stops holding.
+ *   response and keeps the SUMI handshake on the response channel.
  *
- * THE TWO ARMS ARE DIFFERENT CIRCUITS. umi_regif builds its request
- * ready two ways (umi_regif.v:117-121):
+ * umi_regif builds its request ready as
  *
- *   SAFE=0   udev_req_ready = reg_ready & (udev_resp_ready | ~udev_resp_valid)
- *   SAFE=1   udev_req_ready = reg_ready & udev_req_safe_ready
+ *   udev_req_ready = reg_ready & (udev_resp_ready | ~udev_resp_valid)
  *
- * The SAFE=0 form refuses a new request unless the response channel is
- * free or is being drained this cycle, so a response is never replaced
- * before it is taken. That arm is proven here: the response channel
- * satisfies README.md section 4.2 rules 2 and 3.
+ * so it takes no new request while an answer stands unaccepted, and the
+ * response is never replaced before it is taken.
  *
- * The SAFE=1 form deliberately breaks the combinational path from
- * udev_resp_ready back to udev_req_ready -- the block header explains
- * why, it is there to keep integrators out of combinational loops --
- * and replaces it with a one-cycle stall register
- * (umi_regif.v:107-113). That register does not know whether the
- * previous response was accepted. So a second request can be taken
- * while the first response is still standing, and the response payload
- * is then overwritten under an offer nobody has accepted.
+ * DOMAIN: none. Every request is at most one register cycle in its
+ * accept cycle, so the block holds no state beyond the response; any
+ * request and any reg_ready stall is in scope. Register-side data and
+ * errors are covered by the randomized testbench
+ * (tests/sumi/test_regif_testbench.py).
  *
- * This harness does not assert that away and does not paper over it.
- * The SAFE=0 arm carries the handshake proof. SAFE=1 gets two rows: a
- * hazard row that reaches the overwrite and produces the trace
- * (c_regif_overwrite), and a fault row that leaves the accounting law
- * in and requires it to FAIL on a_regif_outstanding. The second is
- * there so the finding cannot quietly go away: if a later change makes
- * SAFE=1 hold the law, that row goes green and the lane reports it.
- *
- * SAFE defaults to 1 (umi_regif.v:43), so the hazard row is the
- * configuration an integrator gets without asking.
- *
- * WHAT IS PROVEN, both arms unless noted:
+ * WHAT IS PROVEN:
  *   RULE2_valid_hold / RULE3_*_stable   the response channel
- *                     (SAFE=0 only -- see above)
- *   a_regif_kind      a read is answered RESP_READ and a write
+ *   a_regif_kind      a read or atomic is answered RESP_READ and a write
  *                     RESP_WRITE, per README 3.4.11 and 3.4.12
  *   a_regif_outstanding  the block holds at most one answer, and holds
- *                     one exactly while VALID is high. This is the
- *                     accounting law, and the one SAFE=1 breaks
+ *                     one exactly while VALID is high
  *   a_regif_no_invent a posted write raises no response at all
  *                     (README 3.4.4)
  *
  * The register-side outputs (reg_write, reg_read, reg_addr, reg_wdata)
- * are single assigns off the request word, and asserting each against
- * its own expression would be the code read back, so they are not
- * asserted. What is asserted is the part that is not a restatement:
+ * are assigns off the request word, and asserting each against its own
+ * expression would be the code read back, so they are not asserted. What is asserted is the part that is not a restatement:
  * a_regif_no_invent, which says a posted write leaves the response side
  * quiet, and a_regif_outstanding, an accounting law over time.
  *
@@ -74,16 +52,8 @@
  * propagation from reg_err, and the group-address decode.
  *
  * ROWS (tests/test_formal_sc.py):
- *   regif:prove            SAFE=0, all laws, unbounded
+ *   regif:prove            all laws, unbounded
  *   regif:cover            witnesses: expect all reached
- *   regif:hazard           SAFE=1, response checker and the accounting
- *                          law both lifted; the overwrite is witnessed
- *                          by c_regif_overwrite
- *   regif:fault_safe       SAFE=1 with the accounting law LEFT IN --
- *                          must FAIL on a_regif_outstanding. The
- *                          shipped default configuration is the fault
- *                          here; nothing is injected. This row is what
- *                          stops the finding regressing silently
  *   regif:fault_valid      must FAIL, chk_resp.RULE2_valid_hold
  *   regif:fault_kind       must FAIL, a_regif_kind_wr (the xor
  *                          swaps the two response opcodes, so either
@@ -95,9 +65,7 @@
 `default_nettype none
 
 module fv_umi_regif #(
-    parameter RW   = 32,
     parameter RAW  = 32,
-    parameter SAFE = 0,
     parameter CW   = 32,
     parameter AW   = 64,
     parameter DW   = 64,
@@ -132,7 +100,7 @@ module fv_umi_regif #(
     (* anyseq *) wire [AW-1:0] req_srcaddr;
     (* anyseq *) wire [DW-1:0] req_data;
     (* anyseq *) wire          resp_ready;
-    (* anyseq *) wire [RW-1:0] reg_rdata;
+    (* anyseq *) wire [DW-1:0] reg_rdata;
     (* anyseq *) wire [1:0]    reg_err;
     (* anyseq *) wire          reg_ready;
 
@@ -145,11 +113,11 @@ module fv_umi_regif #(
     wire          reg_write;
     wire          reg_read;
     wire [RAW-1:0] reg_addr;
-    wire [RW-1:0] reg_wdata;
+    wire [DW-1:0] reg_wdata;
     wire [1:0]    reg_prot;
 
     umi_regif #(
-        .RW (RW), .RAW (RAW), .SAFE (SAFE),
+        .RAW (RAW),
         .CW (CW), .AW (AW), .DW (DW)
     ) dut (
         .clk             (clk),
@@ -183,7 +151,8 @@ module fv_umi_regif #(
     wire cmd_read    = (req_cmd[4:0] == UMI_REQ_READ);
     wire cmd_write   = (req_cmd[4:0] == UMI_REQ_WRITE);
     wire cmd_posted  = (req_cmd[4:0] == UMI_REQ_POSTED);
-    wire responds    = cmd_read | cmd_write;
+    wire cmd_atomic  = (req_cmd[4:0] == UMI_REQ_ATOMIC);
+    wire responds    = cmd_read | cmd_write | cmd_atomic;
 
     // ----------------------------------------------------------------
     // observed response: the faults corrupt what the laws see, never
@@ -235,7 +204,6 @@ module fv_umi_regif #(
         .data    (req_data)
     );
 
-`ifndef FV_REGIF_NOCHK
     umi_handshake_checker #(
         .CW (CW), .AW (AW), .DW (DW),
         .ASSUME (0),                      // requirement: assert legal output
@@ -250,7 +218,6 @@ module fv_umi_regif #(
         .srcaddr (resp_srcaddr),
         .data    (resp_data)
     );
-`endif
 
     // ----------------------------------------------------------------
     // answering the right question
@@ -262,7 +229,7 @@ module fv_umi_regif #(
             was_read  <= 1'b0;
             was_write <= 1'b0;
         end else if (beat & responds) begin
-            was_read  <= cmd_read;
+            was_read  <= cmd_read | cmd_atomic;
             was_write <= cmd_write;
         end
 
@@ -287,22 +254,17 @@ module fv_umi_regif #(
     // answered ahead of asked and the induction fails while the base
     // case passes. The exact form below closes: the block holds at most
     // one answer, and it is holding one exactly while VALID is high.
-    // In SAFE=1 this is also the law the overwrite breaks -- a second
-    // request is taken while the first answer still stands, so the
-    // count goes to two while VALID says one.
     wire [KW-1:0] outstanding = asked - answered;
 
     always @(posedge clk)
         if (f_past_exists & nreset & past_nreset) begin
-            // a read is answered RESP_READ, a write RESP_WRITE
+            // a read or atomic is answered RESP_READ, a write RESP_WRITE
             if (obs_valid & was_read)
                 a_regif_kind : assert (obs_cmd[4:0] == UMI_RESP_READ);
             if (obs_valid & was_write & !was_read)
                 a_regif_kind_wr : assert (obs_cmd[4:0] == UMI_RESP_WRITE);
-`ifndef FV_REGIF_HAZARD
             a_regif_outstanding : assert (outstanding
                                           == {{(KW-1){1'b0}}, resp_valid});
-`endif
         end
 
     // the posted-write law, stated where it can be seen: after a beat
@@ -332,25 +294,6 @@ module fv_umi_regif #(
             c_regif_posted : cover (beat & cmd_posted);
             c_regif_bp     : cover (~req_ready);
         end
-
- `ifdef FV_REGIF_HAZARD
-    // SAFE=1 only: the response payload replaced while the previous
-    // answer is still standing unaccepted. Reaching this is the whole
-    // point of the row -- it is the trace an integrator needs.
-    reg        rv_q;
-    reg        rr_q;
-    reg [AW-1:0] rsa_q;
-    always @(posedge clk) begin
-        rv_q  <= resp_valid;
-        rr_q  <= resp_ready;
-        rsa_q <= resp_srcaddr;
-    end
-
-    always @(posedge clk)
-        if (f_past_exists & nreset & past_nreset)
-            c_regif_overwrite : cover (rv_q & ~rr_q & resp_valid
-                                       & (resp_srcaddr != rsa_q));
- `endif
 `endif
 
 endmodule

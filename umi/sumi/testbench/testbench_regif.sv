@@ -123,15 +123,20 @@ module testbench (
    // DUT
    ///////////////////////////////////////////
 
+   // the register interface is RW wide: the request is narrowed and the
+   // response zero extended to the DW-wide switchboard port
    /* umi_regif AUTO_TEMPLATE(
     .udev_req_valid     (udev_req_valid & initdone),
     .udev_resp_ready    (udev_resp_ready & initdone),
+    .udev_req_data      (udev_req_data[RW-1:0]),
+    .udev_resp_data     (udev_resp_data[RW-1:0]),
+    .reg_wdata          (reg_wdata[RW-1:0]),
+    .reg_rdata          (reg_rdata[RW-1:0]),
     );*/
    umi_regif #(.CW(CW),
                .AW(AW),
-               .DW(DW),
-               .RAW(RAW),
-               .RW(RW))
+               .DW(RW),
+               .RAW(RAW))
    umi_regif(.reg_ready       (1'b1), // no bw to test for this rare feature
              .reg_err         (2'b0), // TODO: implement when needed
              /*AUTOINST*/
@@ -141,11 +146,11 @@ module testbench (
              .udev_resp_cmd     (udev_resp_cmd[CW-1:0]),
              .udev_resp_dstaddr (udev_resp_dstaddr[AW-1:0]),
              .udev_resp_srcaddr (udev_resp_srcaddr[AW-1:0]),
-             .udev_resp_data    (udev_resp_data[DW-1:0]),
+             .udev_resp_data    (udev_resp_data[RW-1:0]), // Templated
              .reg_write         (reg_write),
              .reg_read          (reg_read),
              .reg_addr          (reg_addr[RAW-1:0]),
-             .reg_wdata         (reg_wdata[RW-1:0]),
+             .reg_wdata         (reg_wdata[RW-1:0]),     // Templated
              .reg_prot          (reg_prot[1:0]),
              // Inputs
              .clk               (clk),
@@ -154,13 +159,15 @@ module testbench (
              .udev_req_cmd      (udev_req_cmd[CW-1:0]),
              .udev_req_dstaddr  (udev_req_dstaddr[AW-1:0]),
              .udev_req_srcaddr  (udev_req_srcaddr[AW-1:0]),
-             .udev_req_data     (udev_req_data[DW-1:0]),
+             .udev_req_data     (udev_req_data[RW-1:0]), // Templated
              .udev_resp_ready   (udev_resp_ready & initdone), // Templated
-             .reg_rdata         (reg_rdata[RW-1:0]));
+             .reg_rdata         (reg_rdata[RW-1:0]));    // Templated
 
    ///////////////////////////////////////////
    // Support circuitry
    ///////////////////////////////////////////
+
+   assign udev_resp_data[DW-1:RW] = {(DW-RW){1'b0}};
 
    // Register array
    reg     [RW-1:0] regs[REGS-1:0];

@@ -181,9 +181,6 @@ module lumi
     */
 
    lumi_regs #(.TARGET(TARGET),
-               .GRPOFFSET(GRPOFFSET),
-               .GRPAW(GRPAW),
-               .GRPID(GRPID),
                .RW(RW),
                .DW(DW),
                .CW(CW),
