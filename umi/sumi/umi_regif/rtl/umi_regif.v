@@ -49,11 +49,11 @@
  *   must equal GRPID. A request outside the group is not executed; a read,
  *   write or atomic is answered NETERR. Set GRPAW = 0 to disable the check.
  *
- * - One request at a time. With SAFE=1, udev_req_ready has no
- *   combinational path from udev_resp_ready, and a request that is
- *   answered is followed by one idle cycle. With SAFE=0 a new request is
- *   accepted in the cycle the response is taken. Posted writes run at one
- *   per register cycle in both modes.
+ * - One request at a time, one per cycle: a new request is accepted in
+ *   the cycle the previous response is taken. udev_req_ready depends
+ *   combinationally on udev_resp_ready (as in umi_endpoint); the
+ *   integrator must not make udev_resp_ready depend combinationally on
+ *   udev_req_ready (insert a umi_buffer stage if a fabric would).
  *
  * - Parameters: RW is a power of two, 16 <= RW <= DW. CW = 32.
  *
@@ -70,7 +70,6 @@ module umi_regif
     parameter GRPOFFSET = 24, // group address offset
     parameter GRPAW = 0,      // group address width
     parameter GRPID = 0,      // group ID
-    parameter SAFE = 1,       // 1: no combinatorial path, low performance
     // umi standard parameters
     parameter CW = 32,        // command width
     parameter AW = 64,        // address width
@@ -212,20 +211,9 @@ module umi_regif
                     (cmd_atomic | ~shape)          ? 2'b10 : // DEVERR
                                                      2'b00;
 
-   // The unsafe combinatorial path from resp_ready-->req_ready has the
-   // potential of causing combinatorial loops in designs that connect
-   // ready signals together
-   generate
-     if (SAFE)
-       begin : g_safe
-          assign udev_req_ready = reg_ready & ~busy & ~udev_resp_valid;
-       end
-     else
-       begin : g_fast
-          assign udev_req_ready = reg_ready & ~busy &
-                                  (udev_resp_ready | ~udev_resp_valid);
-       end
-   endgenerate
+   // a new request while the previous response is being taken
+   assign udev_req_ready = reg_ready & ~busy &
+                           (udev_resp_ready | ~udev_resp_valid);
 
    // request accepted
    assign beat = udev_req_valid & udev_req_ready;

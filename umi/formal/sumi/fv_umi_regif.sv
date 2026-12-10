@@ -18,19 +18,14 @@
  * Documentation:
  *
  * - Proves umi_regif answers a register request with the right kind of
- *   response and keeps the SUMI handshake on the response channel, in
- *   both request-ready arms.
+ *   response and keeps the SUMI handshake on the response channel.
  *
- * umi_regif builds its request ready two ways:
+ * umi_regif builds its request ready as
  *
- *   SAFE=0   udev_req_ready = reg_ready & ~busy &
- *                             (udev_resp_ready | ~udev_resp_valid)
- *   SAFE=1   udev_req_ready = reg_ready & ~busy & ~udev_resp_valid
+ *   udev_req_ready = reg_ready & ~busy & (udev_resp_ready | ~udev_resp_valid)
  *
- * Neither takes a new request while an answer stands unaccepted, so the
- * response is never replaced before it is taken. SAFE=1 has no
- * combinational path from udev_resp_ready and pays one idle cycle per
- * answered request; both arms carry the same laws.
+ * so it takes no new request while an answer stands unaccepted, and the
+ * response is never replaced before it is taken.
  *
  * DOMAIN: requests are held to LEN = 0 and 2^SIZE <= RW/8, so every
  * executed request is one register cycle, and reg_ready is held high. A
@@ -39,7 +34,7 @@
  * busy state no trace reaches. Both are left to the randomized
  * testbench (tests/sumi/test_regif_testbench.py).
  *
- * WHAT IS PROVEN, both arms:
+ * WHAT IS PROVEN:
  *   RULE2_valid_hold / RULE3_*_stable   the response channel
  *   a_regif_kind      a read or atomic is answered RESP_READ and a write
  *                     RESP_WRITE, per README 3.4.11 and 3.4.12
@@ -60,8 +55,7 @@
  * decode.
  *
  * ROWS (tests/test_formal_sc.py):
- *   regif:prove            SAFE=0, all laws, unbounded
- *   regif:prove_safe       SAFE=1, all laws, unbounded
+ *   regif:prove            all laws, unbounded
  *   regif:cover            witnesses: expect all reached
  *   regif:fault_valid      must FAIL, chk_resp.RULE2_valid_hold
  *   regif:fault_kind       must FAIL, a_regif_kind_wr (the xor
@@ -76,7 +70,6 @@
 module fv_umi_regif #(
     parameter RW   = 32,
     parameter RAW  = 32,
-    parameter SAFE = 0,
     parameter CW   = 32,
     parameter AW   = 64,
     parameter DW   = 64,
@@ -129,7 +122,7 @@ module fv_umi_regif #(
     wire [1:0]    reg_prot;
 
     umi_regif #(
-        .RW (RW), .RAW (RAW), .SAFE (SAFE),
+        .RW (RW), .RAW (RAW),
         .CW (CW), .AW (AW), .DW (DW)
     ) dut (
         .clk             (clk),

@@ -35,7 +35,7 @@
  *            ../rtl/umi_regif.v
  *   vvp tb.vvp                       # expect: PASSED
  * Parameters: -P tb_umi_regif.RW=64 -P tb_umi_regif.DW=128 ... (RW, DW,
- * SAFE, GRPAW, N, SEED).
+ * GRPAW, N, SEED).
  *
  ******************************************************************************/
 
@@ -47,7 +47,6 @@ module tb_umi_regif;
 
    parameter RW    = 32;
    parameter DW    = 64;
-   parameter SAFE  = 1;
    parameter GRPAW = 0;
    parameter N     = 4000;  // requests
    parameter SEED  = 1;
@@ -145,7 +144,6 @@ module tb_umi_regif;
                .GRPOFFSET(GRPOFFSET),
                .GRPAW(GRPAW),
                .GRPID(GRPID),
-               .SAFE(SAFE),
                .CW(CW),
                .AW(AW),
                .DW(DW))
@@ -422,8 +420,8 @@ module tb_umi_regif;
              errs = errs + 1;
              $display("ERROR: %0d responses missing", qw - qr);
           end
-        $display("RW=%0d DW=%0d SAFE=%0d GRPAW=%0d: %0d requests, %0d responses, %0d errors",
-                 RW, DW, SAFE, GRPAW, sent, qr, errs);
+        $display("RW=%0d DW=%0d GRPAW=%0d: %0d requests, %0d responses, %0d errors",
+                 RW, DW, GRPAW, sent, qr, errs);
         if (errs == 0)
           $display("PASSED");
         else

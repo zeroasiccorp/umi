@@ -402,9 +402,6 @@ GREEN = [
 
     # ---- fv_umi_regif -------------------------------------------------
     Proof("regif:prove", "fv_umi_regif", "prove"),
-    # SAFE=1 has no resp_ready to req_ready path and holds the same laws
-    Proof("regif:prove_safe", "fv_umi_regif", "prove",
-          params=(("SAFE", "1"),)),
     Proof("regif:cover", "fv_umi_regif", "cover"),
 
     # ---- fv_umi_endpoint ----------------------------------------------
