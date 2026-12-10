@@ -38,6 +38,7 @@
  *                          of ACCESS.
  *   APB5_sel_drops_clean   PSEL falls only out of a completed transfer,
  *                          never mid-ACCESS.
+ *   APB6_pstrb_read        PSTRB is all zero during a read transfer.
  *
  * APB4 is the one worth stating carefully. umi2apb drives the bus from
  * two different places: in SETUP the payload comes straight off the UMI
@@ -50,13 +51,15 @@
  * WHAT IS PROVEN ON THE UMI SIDE:
  *   RULE2_valid_hold / RULE3_*_stable  the response channel keeps the
  *                     README 4.2 handshake
- *   a_apb_kind        a REQ_RD is answered RESP_RD and a REQ_WR
- *                     RESP_WR (README 3.4.11, 3.4.12)
+ *   a_apb_kind        a REQ_RD or an atomic is answered RESP_RD and a
+ *                     REQ_WR RESP_WR (README 3.4.6, 3.4.11, 3.4.12)
  *   a_apb_posted_quiet  a posted write raises no response at all
  *                     (README 3.4.4)
  *   a_apb_err_map     PSLVERR becomes ERR=DEVERR (2'b10) in the
- *                     response, and a clean transfer ERR=0
- *                     (README section 3.3.9 error encoding)
+ *                     response, and a clean transfer ERR=0; an atomic
+ *                     is answered DEVERR (README section 3.3.9)
+ *   a_apb_unsupported_dropped  an atomic or RDMA request never starts an
+ *                     APB transfer
  *   a_apb_one_outstanding  at most one transfer is in flight
  *
  * NOT PROVEN HERE. The response address swap (DSTADDR from the
@@ -73,17 +76,14 @@
  * ROWS (tests/test_formal_sc.py):
  *   apb:bmc               the APB and UMI laws, bounded
  *   apb:cover             witnesses: expect all reached
- *   apb:hazard            the opcode assumption withdrawn: what an
- *                         atomic and an RDMA request really do
+ *   apb:anyop             the opcode assumption withdrawn: all laws,
+ *                         bounded (atomics answered DEVERR without a
+ *                         transfer, RDMA dropped)
+ *   apb:cover_anyop       witnesses for the above: expect all reached
  *   apb:fault_enable      must FAIL, APB2_setup_to_access
  *   apb:fault_stable      must FAIL, APB4_payload_stable
  *   apb:fault_kind        must FAIL, a_apb_kind
  *   apb:fault_posted      must FAIL, a_apb_posted_quiet
- *   apb:fault_drop        must FAIL, a_apb_unsupported_dropped.
- *                         Nothing injected -- atomics and RDMA are not
- *                         dropped, contrary to the block header
- *   apb:fault_strb        must FAIL, APB6_pstrb_read. Nothing injected
- *                         -- PSTRB is tied high on reads too
  *
  ******************************************************************************/
 
@@ -201,8 +201,8 @@ module fv_umi2apb #(
     end
 
     // The supported opcode set, per the block header: read, write and
-    // posted write. The hazard row withdraws this and covers what the
-    // block does with the opcodes the header says it does not support.
+    // posted write. The anyop rows withdraw this and check what the
+    // block does with the opcodes it does not support.
 `ifndef FV_APB_ANYOP
     always @(*)
         m_apb_op : assume ((req_op == UMI_REQ_READ)
@@ -294,6 +294,11 @@ module fv_umi2apb #(
             served_op   <= setup_op;
             served_err  <= pslverr;
             posted_seen <= (setup_op == UMI_REQ_POSTED);
+        end else if (req_valid & req_ready & (req_op == UMI_REQ_ATOMIC)) begin
+            // an atomic is answered DEVERR without a transfer
+            served_op   <= UMI_REQ_ATOMIC;
+            served_err  <= 1'b1;
+            posted_seen <= 1'b0;
         end
 
 `ifdef FV_FAULT_KIND
@@ -341,6 +346,8 @@ module fv_umi2apb #(
                                                 && (pwrite  == pwrite_s)));
             APB5_sel_drops_clean  : assert (!(psel_d & ~psel)
                                             || (penable_d & pready_d));
+            APB6_pstrb_read       : assert (!access || pwrite
+                                            || (pstrb == {(DW/8){1'b0}}));
         end
 
     // ----------------------------------------------------------------
@@ -351,7 +358,9 @@ module fv_umi2apb #(
 
     always @(posedge clk)
         if (nreset & f_past_exists & obs_resp_valid) begin
-            a_apb_kind : assert (resp_op == ((served_op == UMI_REQ_READ)
+            // a read or an atomic is answered RESP_READ (README 3.4.6)
+            a_apb_kind : assert (resp_op == (((served_op == UMI_REQ_READ) ||
+                                              (served_op == UMI_REQ_ATOMIC))
                                              ? UMI_RESP_READ : UMI_RESP_WRITE));
             a_apb_err_map : assert (resp_err == (served_err ? 2'b10 : 2'b00));
             a_apb_posted_quiet : assert (!posted_seen);
@@ -361,6 +370,13 @@ module fv_umi2apb #(
     always @(posedge clk)
         if (nreset & f_past_exists)
             a_apb_one_outstanding : assert (!(setup & obs_resp_valid));
+
+    // an atomic or an RDMA request never reaches the APB bus
+    always @(posedge clk)
+        if (nreset & f_past_exists)
+            a_apb_unsupported_dropped :
+                assert (!(bus_fire & ((setup_op == UMI_REQ_ATOMIC)
+                                      || (setup_op == UMI_REQ_RDMA))));
 
     // ----------------------------------------------------------------
     // witnesses
@@ -378,54 +394,15 @@ module fv_umi2apb #(
             c_apb_err     : cover (obs_resp_valid & (resp_err == 2'b10));
             c_apb_stalled : cover (obs_resp_valid & ~resp_ready);
         end
-`ifdef FV_APB_ASSERT_DROP
-    // The block header's own claim, written as a law:
-    //
-    //   "SUMI Atomics are not supported. Atomic requests will be
-    //    dropped silently. SUMI RDMA is not supported. RDMA requests
-    //    will be dropped silently."   (umi2apb.v:33-34)
-    //
-    // It does not hold. incoming_req (umi2apb.v:116) is
-    // valid & ready & group_match with no opcode term, so an atomic or
-    // an RDMA request starts an APB transfer like any other. This row
-    // is pinned as a must-FAIL so the finding cannot quietly go away:
-    // if the block ever does filter these opcodes, the row goes green
-    // and the lane reports it.
-    always @(posedge clk)
-        if (nreset & f_past_exists)
-            a_apb_unsupported_dropped :
-                assert (!(bus_fire & ((setup_op == UMI_REQ_ATOMIC)
-                                      || (setup_op == UMI_REQ_RDMA))));
-`endif
-
-`ifdef FV_APB_ASSERT_STRB
-    // AMBA APB: PSTRB must not be active during a read transfer. The
-    // block drives it high always (umi2apb.v:140):
-    //
-    //   assign apb_pstrb = {(RW/8){1'b1}}; // TODO: Support strobe
-    //
-    // so every read this block issues asserts all write strobes.
-    // Pinned as a must-FAIL, like a_apb_unsupported_dropped above: the
-    // row goes green the day the RTL gains a real strobe, and the lane
-    // reports it. APB4_payload_stable already holds PSTRB still across
-    // ACCESS, which is a different obligation and is met.
-    always @(posedge clk)
-        if (nreset & f_past_exists & access)
-            APB6_pstrb_read : assert (pwrite || (pstrb == {(DW/8){1'b0}}));
-`endif
-
 `ifdef FV_APB_ANYOP
-    // With the opcode assumption withdrawn: the block header says
-    // atomics and RDMA are "dropped silently", but incoming_req
-    // (umi2apb.v:116) has no opcode term, so nothing filters them.
-    // These witnesses record what actually happens.
+    // With the opcode assumption withdrawn: an atomic is answered and an
+    // RDMA request accepted, neither with an APB transfer
     always @(posedge clk)
         if (nreset & f_past_exists) begin
-            c_apb_atomic_bus  : cover (bus_fire & (setup_op == UMI_REQ_ATOMIC));
-            c_apb_rdma_bus    : cover (bus_fire & (setup_op == UMI_REQ_RDMA));
-            // and the answer they get back
             c_apb_atomic_resp : cover (obs_resp_valid
                                        & (served_op == UMI_REQ_ATOMIC));
+            c_apb_rdma_taken  : cover (req_valid & req_ready
+                                       & (req_op == UMI_REQ_RDMA));
         end
 `endif
 `endif

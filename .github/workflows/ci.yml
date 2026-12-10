@@ -92,13 +92,17 @@ jobs:
       # bitwuzla; the lane pins bitwuzla itself
       # rather than inheriting the sby task's default engine
       - name: pytest
+        shell: bash
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           python3 -m venv venv
           . venv/bin/activate
           python3 -m pip install --upgrade pip
           python3 -m pip install -e .[test]
-          # a lane that skips entirely would otherwise report success
-          # having verified nothing, so require rows to have actually run
-          pytest -m "formal" --durations=0 | tee /tmp/formal.log
+          # pipefail: a failing row fails the step through the tee
+          set -o pipefail
+          # rows marked formal_deep run in the scheduled formal_deep
+          # workflow; a lane that skips entirely would otherwise report
+          # success having verified nothing, so require rows to have run
+          pytest -m "formal and not formal_deep" -n logical --durations=0 | tee /tmp/formal.log
           grep -qE "[0-9]+ passed" /tmp/formal.log
