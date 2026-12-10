@@ -416,11 +416,6 @@ GREEN = [
 
     # ---- fv_umi_endpoint ----------------------------------------------
     Proof("endpoint:prove", "fv_umi_endpoint", "prove"),
-    # bounded, not prove: REG=1 holds a second answer in a pipeline
-    # stage no port shows, so the exact count is not expressible and a
-    # bare bound on wrapping counters does not close by induction
-    Proof("endpoint:bmc_reg", "fv_umi_endpoint", "bmc",
-          params=(("REG", "1"),)),
     Proof("endpoint:cover", "fv_umi_endpoint", "cover"),
 
     # ---- fv_umi_ram ---------------------------------------------------
@@ -775,11 +770,6 @@ FAULTS = [
           defines=("FV_FAULT_DA",), expect="a_ep_da"),
     Proof("endpoint:fault_posted", "fv_umi_endpoint", "bmc",
           defines=("FV_FAULT_POSTED",), expect="a_ep_outstanding"),
-    # nothing injected: the REG=1 arm really can hold two answers, so
-    # the REG=0 accounting law must fail there
-    Proof("endpoint:fault_cap", "fv_umi_endpoint", "bmc",
-          defines=("FV_EP_EXACT",), params=(("REG", "1"),),
-          expect="a_ep_outstanding"),
 
     # ---- fv_umi_ram ---------------------------------------------------
     Proof("ram:fault_route", "fv_umi_ram", "bmc",

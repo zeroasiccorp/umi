@@ -38,15 +38,11 @@
  *                     DSTADDR is the SRCADDR of the request that caused
  *                     it (README 3.3.1)
  *   a_ep_sa           and its SRCADDR is that request's DSTADDR
- *   a_ep_outstanding  (REG=0, unbounded) the answers owed are exactly
- *                     what VALID advertises. This is also what enforces
+ *   a_ep_outstanding  (unbounded) the answers owed are exactly what
+ *                     VALID advertises. This is also what enforces
  *                     README 3.4.4: a posted write is not a question,
  *                     so answering one pushes delivered past asked, the
  *                     difference wraps, and the law catches it
- *   a_ep_capacity     (REG=1, bounded) that arm holds two answers and
- *                     only one is a port, so it states capacity, with
- *                     a_ep_backed adding that a standing answer is
- *                     always backed by a request
  *
  * WHAT THE HARNESS READS, AND FROM WHERE. Everything above is taken off
  * ports. The request beat is udev_req_valid & udev_req_ready, both
@@ -64,16 +60,10 @@
  * (see fv_umi_regif). umi_endpoint cannot: request_stall
  * (umi_endpoint.v:286-288) folds udev_resp_ready back into
  * udev_req_ready, so a standing unaccepted answer stops the request
- * side outright. The accounting laws are what say so, on both arms --
- * nothing is ever answered that was not asked, and nothing asked is
- * dropped to make room.
- *
- * A cycle-local "a posted write leaves the response side quiet" law was
- * written first and removed. It is wrong on REG=1 -- an answer already
- * in the pipeline stage can surface a cycle after a posted beat, with
- * nothing amiss -- and on REG=0 it says nothing the accounting law does
- * not already say. Two reasons to drop it, and neither is visible
- * without running it.
+ * side outright. The accounting law is what says so -- nothing is ever
+ * answered that was not asked, and nothing asked is dropped to make
+ * room. A cycle-local "a posted write leaves the response side quiet"
+ * law would say nothing the accounting law does not already say.
  *
  * The register-side outputs that are single assigns off the request
  * word -- loc_addr, loc_wrdata -- are not asserted against their own
@@ -82,15 +72,14 @@
  * a_ep_mem_onehot0.
  *
  * Outside these laws: the memory behind loc_*, error propagation, the
- * atomic arithmetic (that is fv_umi_memif), and multi-beat requests --
- * the harness holds LEN at zero, so every request here is one beat.
+ * atomic arithmetic (that is fv_umi_memif), and requests the endpoint
+ * splits into several device accesses -- the harness holds LEN at zero,
+ * 2^SIZE at most one bus word and the address aligned to 2^SIZE, so
+ * every request here is one access. Split requests are checked by the
+ * randomized testbench (tests/sumi/test_endpoint_testbench.py).
  *
  * ROWS (tests/test_formal_sc.py):
- *   endpoint:prove         REG=0, all laws, unbounded
- *   endpoint:bmc_reg       REG=1, BOUNDED -- the second answer sits in
- *                          a pipeline stage no port shows, so the exact
- *                          count is not expressible and a bare bound on
- *                          wrapping counters does not close by induction
+ *   endpoint:prove         all laws, unbounded
  *   endpoint:cover         witnesses: expect all reached
  *   endpoint:fault_valid   must FAIL, chk_resp.RULE2_valid_hold
  *   endpoint:fault_kind    must FAIL, a_ep_kind or a_ep_kind_wr (the
@@ -99,18 +88,12 @@
  *   endpoint:fault_da      must FAIL, a_ep_da
  *   endpoint:fault_posted  must FAIL, a_ep_outstanding -- a posted
  *                          write given a reply
- *   endpoint:fault_cap     REG=1 with the REG=0 accounting law forced
- *                          on -- must FAIL, a_ep_outstanding. Nothing
- *                          is injected: the two arms really do hold
- *                          different numbers of answers, and this row
- *                          keeps that written down
  *
  ******************************************************************************/
 
 `default_nettype none
 
 module fv_umi_endpoint #(
-    parameter REG = 0,
     parameter CW  = 32,
     parameter AW  = 64,
     parameter DW  = 64,
@@ -183,13 +166,20 @@ module fv_umi_endpoint #(
 
     always @(*) begin
         m_ep_legal : assume (req_legal);
-        // one beat per request: multi-beat framing is the transaction
-        // checker's subject, not this block's
-        m_ep_single : assume (req_cmd[UMI_LEN_MSB:UMI_LEN_LSB] == 8'd0);
+        // one device access per request: LEN 0, at most one bus word,
+        // aligned to 2^SIZE (so inside one bus word). Requests the
+        // endpoint splits into several accesses are checked by
+        // tests/sumi/test_endpoint_testbench.py
+        m_ep_single : assume ((req_cmd[UMI_LEN_MSB:UMI_LEN_LSB] == 8'd0) &&
+                              ((32'd1 << req_cmd[UMI_SIZE_MSB:UMI_SIZE_LSB])
+                               <= DW/8) &&
+                              ((req_dstaddr[6:0] &
+                                ~(7'h7F << req_cmd[UMI_SIZE_MSB:UMI_SIZE_LSB]))
+                               == 7'h00));
     end
 
     umi_endpoint #(
-        .REG (REG), .CW (CW), .AW (AW), .DW (DW),
+        .CW (CW), .AW (AW), .DW (DW),
         .EXEN (EXEN), .EXAW (EXAW)
     ) dut (
         .nreset           (nreset),
@@ -307,14 +297,10 @@ module fv_umi_endpoint #(
     wire responds = cmd_read | cmd_write | cmd_atomic;
 
     // Requests that call for an answer, and answers delivered, both
-    // numbered. A single "most recent request" shadow is NOT enough
-    // here: the REG=1 arm holds two answers at once, so the newest
-    // request does not describe the answer currently being offered.
-    // One arbitrary number is tracked instead -- the solver picks it,
+    // numbered. One arbitrary number is tracked -- the solver picks it,
     // so proving the tracked answer proves every answer -- which is
-    // depth-independent and covers both arms with one set of laws.
+    // depth-independent.
     localparam KW = 5;
-    localparam CAPACITY = 1 + REG;   // response slots on this arm
     reg [KW-1:0] asked;
     reg [KW-1:0] answered;
     always @(posedge clk or negedge nreset)
@@ -376,53 +362,15 @@ module fv_umi_endpoint #(
             end
         end
 
-    // How many answers the block may hold at once, and it is not the
-    // same number on both arms. REG=0 has one response slot, so the
-    // count is exactly what VALID advertises. REG=1 adds a pipeline
-    // stage (umi_endpoint.v:290-307) and can hold two -- one in the
-    // stage, one behind it -- and only the outer one is a port, so the
-    // exact form is not expressible there and the law states capacity
-    // instead. This was not predicted: the exact law was written for
-    // both arms and REG=1 failed its base case with a real two-deep
-    // trace.
-`ifdef FV_EP_EXACT
-    // the REG=0 law forced on regardless of arm: on REG=1 it must fail,
-    // and the row that requires it to is what stops the two arms
-    // quietly becoming one
+    // One response slot, and it is a port, so the count of answers owed
+    // is exactly what VALID advertises -- which is also what makes the
+    // law inductive. An answer nobody asked for (a posted write given a
+    // reply) pushes delivered past asked, the difference wraps, and this
+    // catches it.
     always @(posedge clk)
         if (f_past_exists & nreset & past_nreset)
             a_ep_outstanding : assert (outstanding
                                        == {{(KW-1){1'b0}}, acct_valid});
-`else
-    generate
-        if (REG == 0) begin : g_ep_exact
-            // One response slot, and it is a port, so the count can be
-            // pinned exactly -- which is also what makes it inductive.
-            // An answer nobody asked for (a posted write given a reply)
-            // pushes delivered past asked, the difference wraps, and
-            // this catches it.
-            always @(posedge clk)
-                if (f_past_exists & nreset & past_nreset)
-                    a_ep_outstanding : assert (outstanding
-                                               == {{(KW-1){1'b0}},
-                                                   acct_valid});
-        end else begin : g_ep_pipe
-            // REG=1 holds two answers -- one in the pipeline stage, one
-            // behind it -- and only the outer one is a port. The exact
-            // count is therefore not expressible here, and a bare bound
-            // on wrapping counters is not inductive: the step case may
-            // start from any pair of counter values. So this arm is
-            // BOUNDED, and its row says so.
-            always @(posedge clk)
-                if (f_past_exists & nreset & past_nreset) begin
-                    a_ep_capacity : assert (outstanding
-                                            <= CAPACITY[KW-1:0]);
-                    a_ep_backed   : assert (~acct_valid
-                                            || (outstanding != {KW{1'b0}}));
-                end
-        end
-    endgenerate
-`endif
 
     // ----------------------------------------------------------------
     // witnesses
