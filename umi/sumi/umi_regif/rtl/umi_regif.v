@@ -110,11 +110,13 @@ module umi_regif
    localparam NB  = DW / 8;              // bytes per umi word
    localparam XW  = DW + RW;             // data aligned to byte lanes
    localparam XB  = XW / 8;
-   localparam SHW = $clog2(XW) + 1;      // read placement shift width
+   localparam SHW = $clog2(XB) + 1;      // read placement shift (bytes)
+   localparam LNB = $clog2(NB);          // log2 of bytes per umi word
 
    localparam [RAW-1:0]  RBA  = RB[RAW-1:0];
-   localparam [SHW-1:0]  DWS  = DW[SHW-1:0];
-   localparam [SHW-1:0]  RWS  = RW[SHW-1:0];
+   localparam [SHW-1:0]  DWS  = NB[SHW-1:0];
+   localparam [SHW-1:0]  RWS  = RB[SHW-1:0];
+   localparam [15:0]     NB16 = NB[15:0];
 
    // local state
    reg               busy;               // more register cycles to go
@@ -141,7 +143,8 @@ module umi_regif
    wire              cmd_atomic;
    wire              match;
    wire              beat;
-   wire [15:0]       nbytes;
+   wire [LNB:0]      nbytes;
+   wire [15:0]       nwords;
    wire              fits;
    wire              aligned;
    wire              shape;
@@ -195,9 +198,11 @@ module umi_regif
    assign cmd_posted = (req_opcode == UMI_REQ_POSTED);
    assign cmd_atomic = (req_opcode == UMI_REQ_ATOMIC);
 
-   // bytes in the access, (LEN+1)*2^SIZE
-   assign nbytes  = ({8'h00, req_len} + 16'd1) << req_size;
-   assign fits    = ({16'h0000, nbytes} <= NB);
+   // bytes in the access, (LEN+1)*2^SIZE <= DW/8, as LEN < (DW/8) >> SIZE;
+   // nbytes is exact when the access fits
+   assign nwords  = NB16 >> req_size;
+   assign fits    = ({8'h00, req_len} < nwords);
+   assign nbytes  = ({{LNB{1'b0}}, 1'b1} + req_len[LNB:0]) << req_size;
    assign aligned = ((udev_req_dstaddr[6:0] & ~(7'h7F << req_size)) == 7'h00);
    assign shape   = fits & aligned & (~req_ex | (req_len == 8'h00));
 
@@ -235,7 +240,7 @@ module umi_regif
    assign cur_strb   = busy ? sbuf[RB-1:0] : bmask[RB-1:0];
    assign cur_rest_s = busy ? (sbuf >> RB) : bmask[XB-1:RB];
    assign cur_rest_w = busy ? (wbuf >> RW) : xdata[XW-1:RW];
-   assign cur_rsh    = busy ? rsh_r : (DWS + {{(SHW-RAL-3){1'b0}}, offset, 3'b000});
+   assign cur_rsh    = busy ? rsh_r : (DWS + {{(SHW-RAL){1'b0}}, offset});
 
    assign go     = (beat & access) | (busy & reg_ready);
    assign last   = ~|cur_rest_s;
@@ -283,7 +288,7 @@ module umi_regif
        end
    endgenerate
 
-   assign rplace = {reg_rdata & rmask, {DW{1'b0}}} >> cur_rsh;
+   assign rplace = {reg_rdata & rmask, {DW{1'b0}}} >> {cur_rsh, 3'b000};
 
    // first device error of the access wins
    assign err_cur = beat ? err_req : err_r;
