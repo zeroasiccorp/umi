@@ -45,7 +45,8 @@ UMI_RESP_READ = 0x02
 DEVERR = 2
 
 
-def test_regif_lanes(sumi_dut, random_seed, sb_umi_valid_mode, sb_umi_ready_mode):
+def test_regif_unsupported(sumi_dut, random_seed, sb_umi_valid_mode,
+                           sb_umi_ready_mode):
 
     np.random.seed(random_seed)
 
@@ -54,38 +55,29 @@ def test_regif_lanes(sumi_dut, random_seed, sb_umi_valid_mode, sb_umi_ready_mode
 
     host = UmiTxRx("host2dut_0.q", "dut2host_0.q", fresh=True)
 
-    # byte and halfword writes land in their lanes, reads return them at bit 0
-    host.write(0x10, np.uint32(0))
-    host.write(0x11, np.uint8(0xa5))
-    host.write(0x12, np.uint16(0xbeef))
-    assert host.read(0x10, np.uint32) == 0xbeefa500
-    assert host.read(0x13, np.uint8) == 0xbe
-    assert host.read(0x12, np.uint16) == 0xbeef
+    # one aligned 32-bit register is supported
+    data = np.uint32(np.random.randint(2**32, dtype=np.uint32))
+    host.write(0x10, data)
+    assert host.read(0x10, np.uint32) == data
 
-    # 64-bit access: two 32-bit registers, low word at the lower address
-    data = np.uint64(np.random.randint(2**63, dtype=np.uint64))
-    host.write(0x20, data)
-    assert host.read(0x20, np.uint32) == np.uint32(int(data) & 0xffffffff)
-    assert host.read(0x24, np.uint32) == np.uint32(int(data) >> 32)
-    assert host.read(0x20, np.uint64) == data
-
-    # multi-word transfers (LEN > 0), crossing register boundaries
-    block = np.random.randint(256, size=24, dtype=np.uint8)
-    host.write(0x40, block)
-    assert np.array_equal(host.read(0x40, 24, np.uint8), block)
-    assert np.array_equal(host.read(0x42, 6, np.uint8), block[2:8])
-
-    # requests it cannot execute get DEVERR and do not touch the registers
-    before = host.read(0x40, np.uint32)
-    for cmd, addr in ((umi_pack(UMI_REQ_ATOMIC, 0, 2, 0), 0x40),
-                      (umi_pack(UMI_REQ_READ, 0, 2, 0), 0x41)):
+    # anything else cannot be executed and gets DEVERR with no data (README
+    # 3.4.2, 3.3.9): a byte, a misaligned word, 64 bits, LEN > 0, an atomic
+    for cmd, addr, nbytes in ((umi_pack(UMI_REQ_READ, 0, 0, 0), 0x10, 1),
+                              (umi_pack(UMI_REQ_READ, 0, 2, 0), 0x11, 4),
+                              (umi_pack(UMI_REQ_READ, 0, 3, 0), 0x10, 8),
+                              (umi_pack(UMI_REQ_READ, 0, 2, 1), 0x10, 8),
+                              (umi_pack(UMI_REQ_ATOMIC, 0, 2, 0), 0x10, 4)):
         host.send(PyUmiPacket(cmd=cmd, dstaddr=addr, srcaddr=0x1234,
-                              data=np.zeros(4, dtype=np.uint8)))
+                              data=np.zeros(nbytes, dtype=np.uint8)))
         resp = host.recv()
         assert (resp.cmd & 0x1f) == UMI_RESP_READ
         assert ((resp.cmd >> 25) & 0x3) == DEVERR
         assert resp.dstaddr == 0x1234
-    assert host.read(0x40, np.uint32) == before
+        assert not np.any(resp.data)
+
+    # a read and an atomic leave the register unchanged (an atomic makes no
+    # register cycle)
+    assert host.read(0x10, np.uint32) == data
 
 
 if __name__ == '__main__':

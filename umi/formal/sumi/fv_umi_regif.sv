@@ -22,17 +22,16 @@
  *
  * umi_regif builds its request ready as
  *
- *   udev_req_ready = reg_ready & ~busy & (udev_resp_ready | ~udev_resp_valid)
+ *   udev_req_ready = reg_ready & (udev_resp_ready | ~udev_resp_valid)
  *
  * so it takes no new request while an answer stands unaccepted, and the
  * response is never replaced before it is taken.
  *
- * DOMAIN: requests are held to LEN = 0 and 2^SIZE <= RW/8, so every
- * executed request is one register cycle, and reg_ready is held high. A
- * wider request, or a register cycle stalled on reg_ready, keeps the
- * block busy in state no port shows, so k-induction could start from a
- * busy state no trace reaches. Both are left to the randomized
- * testbench (tests/sumi/test_regif_testbench.py).
+ * DOMAIN: none. Every request is at most one register cycle in its
+ * accept cycle, so the block holds no state beyond the response; any
+ * request and any reg_ready stall is in scope. Register-side data and
+ * errors are covered by the randomized testbench
+ * (tests/sumi/test_regif_testbench.py).
  *
  * WHAT IS PROVEN:
  *   RULE2_valid_hold / RULE3_*_stable   the response channel
@@ -43,16 +42,14 @@
  *   a_regif_no_invent a posted write raises no response at all
  *                     (README 3.4.4)
  *
- * The register-side outputs (reg_write, reg_read, reg_addr, reg_wdata,
- * reg_wstrb) are assigns off the request word, and asserting each
- * against its own expression would be the code read back, so they are
- * not asserted. What is asserted is the part that is not a restatement:
+ * The register-side outputs (reg_write, reg_read, reg_addr, reg_wdata)
+ * are assigns off the request word, and asserting each against its own
+ * expression would be the code read back, so they are not asserted. What is asserted is the part that is not a restatement:
  * a_regif_no_invent, which says a posted write leaves the response side
  * quiet, and a_regif_outstanding, an accounting law over time.
  *
- * Outside these laws: the register file behind the interface, byte lane
- * placement, error propagation from reg_err, and the group-address
- * decode.
+ * Outside these laws: the register file behind the interface, error
+ * propagation from reg_err, and the group-address decode.
  *
  * ROWS (tests/test_formal_sc.py):
  *   regif:prove            all laws, unbounded
@@ -68,7 +65,6 @@
 `default_nettype none
 
 module fv_umi_regif #(
-    parameter RW   = 32,
     parameter RAW  = 32,
     parameter CW   = 32,
     parameter AW   = 64,
@@ -104,7 +100,7 @@ module fv_umi_regif #(
     (* anyseq *) wire [AW-1:0] req_srcaddr;
     (* anyseq *) wire [DW-1:0] req_data;
     (* anyseq *) wire          resp_ready;
-    (* anyseq *) wire [RW-1:0] reg_rdata;
+    (* anyseq *) wire [DW-1:0] reg_rdata;
     (* anyseq *) wire [1:0]    reg_err;
     (* anyseq *) wire          reg_ready;
 
@@ -117,12 +113,11 @@ module fv_umi_regif #(
     wire          reg_write;
     wire          reg_read;
     wire [RAW-1:0] reg_addr;
-    wire [RW-1:0] reg_wdata;
-    wire [RW/8-1:0] reg_wstrb;
+    wire [DW-1:0] reg_wdata;
     wire [1:0]    reg_prot;
 
     umi_regif #(
-        .RW (RW), .RAW (RAW),
+        .RAW (RAW),
         .CW (CW), .AW (AW), .DW (DW)
     ) dut (
         .clk             (clk),
@@ -143,7 +138,6 @@ module fv_umi_regif #(
         .reg_read        (reg_read),
         .reg_addr        (reg_addr),
         .reg_wdata       (reg_wdata),
-        .reg_wstrb       (reg_wstrb),
         .reg_prot        (reg_prot),
         .reg_rdata       (reg_rdata),
         .reg_err         (reg_err),
@@ -159,15 +153,6 @@ module fv_umi_regif #(
     wire cmd_posted  = (req_cmd[4:0] == UMI_REQ_POSTED);
     wire cmd_atomic  = (req_cmd[4:0] == UMI_REQ_ATOMIC);
     wire responds    = cmd_read | cmd_write | cmd_atomic;
-
-    // the proof domain: one register cycle per request, never stalled
-    // (see header)
-    always @(*) begin
-        assume (reg_ready);
-        if (req_valid)
-            assume ((req_cmd[15:8] == 8'h00) &&
-                    ((32'd1 << req_cmd[7:5]) <= RW/8));
-    end
 
     // ----------------------------------------------------------------
     // observed response: the faults corrupt what the laws see, never

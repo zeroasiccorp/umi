@@ -74,12 +74,13 @@ module testbench (
     wire                pslverr;
     reg                 randomize_ready;
 
+    // umi2apb is RW wide: the request is narrowed and the response zero
+    // extended to the DW-wide switchboard port
     umi2apb #(
         .RAW    (RAW),
         .AW     (AW),
         .CW     (CW),
-        .DW     (DW),
-        .RW     (RW)
+        .DW     (RW)
     ) dut (
         .apb_pclk           (clk),
         .apb_nreset         (nreset),
@@ -88,14 +89,14 @@ module testbench (
         .udev_req_cmd       (udev_req_cmd),
         .udev_req_dstaddr   (udev_req_dstaddr),
         .udev_req_srcaddr   (udev_req_srcaddr),
-        .udev_req_data      (udev_req_data),
+        .udev_req_data      (udev_req_data[RW-1:0]),
         .udev_req_ready     (udev_req_ready),
 
         .udev_resp_valid    (udev_resp_valid),
         .udev_resp_cmd      (udev_resp_cmd),
         .udev_resp_dstaddr  (udev_resp_dstaddr),
         .udev_resp_srcaddr  (udev_resp_srcaddr),
-        .udev_resp_data     (udev_resp_data),
+        .udev_resp_data     (udev_resp_data[RW-1:0]),
         .udev_resp_ready    (udev_resp_ready),
 
         .apb_paddr          (paddr),
@@ -108,6 +109,8 @@ module testbench (
         .apb_pready         (pready),
         .apb_prdata         (prdata),
         .apb_pslverr        (pslverr));
+
+    assign udev_resp_data[DW-1:RW] = {(DW-RW){1'b0}};
 
     la_spram #(
         .DW    (RW),

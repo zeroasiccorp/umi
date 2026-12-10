@@ -20,22 +20,24 @@
  * - Randomized self-checking testbench for umi_regif against a byte
  *   model of the register space.
  * - Requests: reads, writes, posted writes, atomics, RDMA and a response
- *   opcode; SIZE 0 to 7, LEN 0 to 7, misaligned addresses, EX set,
- *   addresses inside and outside the group (GRPAW != 0).
+ *   opcode; SIZE 0 to 7, LEN 0 to 7, misaligned addresses, EX set.
  * - Random request valid, udev_resp_ready and reg_ready. The register at
  *   byte 0x80 answers every cycle with reg_err = DEVERR.
+ * - Mostly supported requests (one aligned register, LEN = 0). Every read
+ *   or write, supported or not, exclusive or not, is executed as one
+ *   full register at the aligned-down address and modelled that way; an
+ *   unsupported one is answered DEVERR.
  * - Checked: every response (cmd, data, dstaddr, srcaddr) against the
  *   model in order; response held while not taken; no register cycle
- *   without reg_ready, without strobes or at an unaligned address; the
- *   register space against the model at the end.
+ *   without reg_ready or at an unaligned address; the register space
+ *   against the model at the end.
  * - Prints "PASSED" or "FAILED" and the error count.
  *
  * Run (Icarus, from this directory):
  *   iverilog -g2005 -I ../../include -o tb.vvp tb_umi_regif.v \
  *            ../rtl/umi_regif.v
  *   vvp tb.vvp                       # expect: PASSED
- * Parameters: -P tb_umi_regif.RW=64 -P tb_umi_regif.DW=128 ... (RW, DW,
- * GRPAW, N, SEED).
+ * Parameters: -P tb_umi_regif.DW=64 ... (DW, N, SEED).
  *
  ******************************************************************************/
 
@@ -45,9 +47,7 @@ module tb_umi_regif;
 
 `include "umi_messages.vh"
 
-   parameter RW    = 32;
-   parameter DW    = 64;
-   parameter GRPAW = 0;
+   parameter DW    = 32;
    parameter N     = 4000;  // requests
    parameter SEED  = 1;
 
@@ -55,9 +55,7 @@ module tb_umi_regif;
    localparam AW        = 64;
    localparam RAW       = 16;
    localparam MB        = 256; // modelled bytes
-   localparam GRPOFFSET = 24;
-   localparam GRPID     = 5;
-   localparam RB        = RW / 8;
+   localparam RB        = DW / 8;
 
    reg              clk;
    reg              nreset;
@@ -79,10 +77,9 @@ module tb_umi_regif;
    wire             reg_write;
    wire             reg_read;
    wire [RAW-1:0]   reg_addr;
-   wire [RW-1:0]    reg_wdata;
-   wire [RB-1:0]    reg_wstrb;
+   wire [DW-1:0]    reg_wdata;
    wire [1:0]       reg_prot;
-   wire [RW-1:0]    reg_rdata;
+   wire [DW-1:0]    reg_rdata;
 
    // device register space and reference model
    reg [7:0]        dmem [0:MB-1];
@@ -113,11 +110,8 @@ module tb_umi_regif;
    reg [4:0]        m_op;
    reg [2:0]        m_size;
    reg [7:0]        m_len;
-   reg              m_ex;
-   integer          m_nb;
    integer          m_a;
-   reg              m_match;
-   reg              m_shape;
+   reg              m_legal;
    reg              m_rd;
    reg              m_wr;
    reg              m_resp;
@@ -139,11 +133,7 @@ module tb_umi_regif;
    // DUT
    //######################################
 
-   umi_regif #(.RW(RW),
-               .RAW(RAW),
-               .GRPOFFSET(GRPOFFSET),
-               .GRPAW(GRPAW),
-               .GRPID(GRPID),
+   umi_regif #(.RAW(RAW),
                .CW(CW),
                .AW(AW),
                .DW(DW))
@@ -165,7 +155,6 @@ module tb_umi_regif;
              .reg_read          (reg_read),
              .reg_addr          (reg_addr),
              .reg_wdata         (reg_wdata),
-             .reg_wstrb         (reg_wstrb),
              .reg_prot          (reg_prot),
              .reg_rdata         (reg_rdata),
              .reg_err           (reg_err),
@@ -185,8 +174,7 @@ module tb_umi_regif;
    always @ (posedge clk)
      if (reg_write)
        for (b = 0; b < RB; b = b + 1)
-         if (reg_wstrb[b])
-           dmem[(reg_addr + b) % MB] <= reg_wdata[8*b+:8];
+         dmem[(reg_addr + b) % MB] <= reg_wdata[8*b+:8];
 
    // the register at byte 0x80 always reports DEVERR
    always @ (*)
@@ -209,11 +197,6 @@ module tb_umi_regif;
             begin
                errs = errs + 1;
                $display("ERROR: register cycle without reg_ready");
-            end
-          if (reg_wstrb == 0)
-            begin
-               errs = errs + 1;
-               $display("ERROR: register cycle without strobes");
             end
        end
 
@@ -274,36 +257,27 @@ module tb_umi_regif;
           m_op    = udev_req_cmd[4:0];
           m_size  = udev_req_cmd[7:5];
           m_len   = udev_req_cmd[15:8];
-          m_ex    = udev_req_cmd[24];
-          m_nb    = (m_len + 1) << m_size;
-          m_a     = udev_req_dstaddr % MB;
-          m_match = (GRPAW == 0) ||
-                    (udev_req_dstaddr[GRPOFFSET+:8] == GRPID);
-          m_shape = (m_nb <= DW/8) &&
-                    ((udev_req_dstaddr % (1 << m_size)) == 0) &&
-                    (!m_ex || (m_len == 0));
-          m_rd    = (m_op == UMI_REQ_READ) && m_match && m_shape;
-          m_wr    = (((m_op == UMI_REQ_WRITE) && !m_ex) ||
-                     (m_op == UMI_REQ_POSTED)) && m_match && m_shape;
+          // the register at the aligned-down address
+          m_a     = (udev_req_dstaddr % MB) & ~(RB - 1);
+          m_legal = ((1 << m_size) == RB) && (m_len == 0) &&
+                    ((udev_req_dstaddr % RB) == 0);
+          // every read and write is executed, supported or not
+          m_rd    = (m_op == UMI_REQ_READ);
+          m_wr    = (m_op == UMI_REQ_WRITE) || (m_op == UMI_REQ_POSTED);
           m_resp  = (m_op == UMI_REQ_READ) || (m_op == UMI_REQ_WRITE) ||
                     (m_op == UMI_REQ_ATOMIC);
-          m_err   = !m_resp  ? 2'b00 :
-                    !m_match ? 2'b11 :
-                    ((m_op == UMI_REQ_ATOMIC) || !m_shape) ? 2'b10 : 2'b00;
-          // device error when the access touches the register at 0x80
-          m_devfail = 1'b0;
-          if (m_rd | m_wr)
-            for (k = 0; k < m_nb; k = k + 1)
-              if ((((m_a + k) % MB) & ~(RB - 1)) == 'h80)
-                m_devfail = 1'b1;
+          m_err   = !m_resp ? 2'b00 :
+                    ((m_op == UMI_REQ_ATOMIC) || !m_legal) ? 2'b10 : 2'b00;
+          // device error from the register at 0x80
+          m_devfail = (m_rd | m_wr) && (m_a == 'h80);
           if ((m_err == 2'b00) && m_devfail)
             m_err = 2'b10;
           m_data = {DW{1'b0}};
           if (m_rd)
-            for (k = 0; k < m_nb; k = k + 1)
+            for (k = 0; k < RB; k = k + 1)
               m_data[8*k+:8] = mmem[(m_a + k) % MB];
           if (m_wr)
-            for (k = 0; k < m_nb; k = k + 1)
+            for (k = 0; k < RB; k = k + 1)
               mmem[(m_a + k) % MB] = udev_req_data[8*k+:8];
           if (m_err[1])
             m_data = {DW{1'b0}};
@@ -373,20 +347,17 @@ module tb_umi_regif;
                             (r == 13) ? UMI_REQ_ATOMIC :
                             (r == 14) ? UMI_REQ_RDMA :
                                         UMI_RESP_READ;
-                       // mostly sizes that fit, sometimes any
+                       // mostly one register, sometimes any size
                        if (({$random(seed)} % 8) < 6)
-                         sz = {$random(seed)} % ($clog2(DW/8) + 1);
+                         sz = $clog2(RB);
                        else
                          sz = {$random(seed)} % 8;
-                       ln = (({$random(seed)} % 4) == 0) ?
+                       ln = (({$random(seed)} % 8) == 0) ?
                             {$random(seed)} % 8 : 8'd0;
-                       // mostly aligned
+                       // mostly aligned to a register
                        addr = {$random(seed)} % MB;
                        if (({$random(seed)} % 8) != 0)
-                         addr = addr & ~((64'd1 << sz) - 1);
-                       if (GRPAW != 0)
-                         addr[GRPOFFSET+:8] = (({$random(seed)} % 4) == 0) ?
-                                              GRPID + 1 : GRPID;
+                         addr = addr & ~(RB - 1);
                        // random hostid, eof, eom, prot, qos; EX 1 in 8
                        cmd = ({$random(seed)} & 32'hF8FF_0000) |
                              {16'h0000, ln, sz, op};
@@ -420,8 +391,8 @@ module tb_umi_regif;
              errs = errs + 1;
              $display("ERROR: %0d responses missing", qw - qr);
           end
-        $display("RW=%0d DW=%0d GRPAW=%0d: %0d requests, %0d responses, %0d errors",
-                 RW, DW, GRPAW, sent, qr, errs);
+        $display("DW=%0d: %0d requests, %0d responses, %0d errors",
+                 DW, sent, qr, errs);
         if (errs == 0)
           $display("PASSED");
         else

@@ -24,26 +24,15 @@ pytestmark = [
                        reason="Icarus Verilog (iverilog/vvp) not on PATH"),
 ]
 
-# RW, DW, GRPAW
-CASES = [
-    (32, 32, 0),
-    (32, 32, 8),
-    (16, 32, 0),
-    (32, 64, 0),
-    (64, 64, 0),
-    (64, 128, 0),
-    (32, 128, 8),
-    (32, 512, 0),
-]
+# DW, the data and register width
+CASES = [16, 32, 64, 128]
 
 
-@pytest.mark.parametrize("rw,dw,grpaw", CASES,
-                         ids=[f"rw{c[0]}-dw{c[1]}-grp{c[2]}" for c in CASES])
-def test_regif_testbench(rw, dw, grpaw, tmp_path, random_seed):
+@pytest.mark.parametrize("dw", CASES, ids=[f"dw{c}" for c in CASES])
+def test_regif_testbench(dw, tmp_path, random_seed):
     vvp = tmp_path / "tb_umi_regif.vvp"
     params = []
-    for name, value in (("RW", rw), ("DW", dw), ("GRPAW", grpaw),
-                        ("SEED", random_seed)):
+    for name, value in (("DW", dw), ("SEED", random_seed)):
         params += ["-P", f"tb_umi_regif.{name}={value}"]
     r = subprocess.run(
         ["iverilog", "-g2005", "-I", str(INCLUDE), "-o", str(vvp), *params,

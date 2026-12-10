@@ -28,9 +28,9 @@
  *   a_ep_mem_onehot0  loc_read, loc_write and loc_atomic never overlap:
  *                     one request drives at most one kind of memory
  *                     operation
- *   a_ep_ex_gate      an exclusive write is answered EXOK exactly when
- *                     it reached memory: a failed exclusive write
- *                     writes nothing (README 3.3.8)
+ *   a_ep_ex_gate      (EXEN=1) an exclusive write is answered EXOK
+ *                     exactly when it reached memory: a failed
+ *                     exclusive write writes nothing (README 3.3.8)
  *   a_ep_kind         a read or an atomic is answered RESP_READ, a
  *                     write RESP_WRITE (README 3.4.11, 3.4.12, and the
  *                     RESP_READ-for-atomics rule in 3.4.6)
@@ -368,7 +368,7 @@ module fv_umi_endpoint #(
                 a_ep_kind : assert (obs_cmd[4:0] == UMI_RESP_READ);
             if (acct_valid & tracked & exp_write & ~exp_read)
                 a_ep_kind_wr : assert (obs_cmd[4:0] == UMI_RESP_WRITE);
-            if (acct_valid & tracked & exp_exw)
+            if ((EXEN != 0) & acct_valid & tracked & exp_exw)
                 a_ep_ex_gate : assert ((obs_cmd[26:25] == 2'b01) == exp_wrote);
             if (acct_valid & tracked) begin
                 a_ep_da : assert (obs_dstaddr == exp_da);

@@ -22,9 +22,6 @@
 
 module lumi_regs
   #(parameter TARGET = "DEFAULT",                         // LUMI type
-    parameter GRPOFFSET = 24,                             // group address offset
-    parameter GRPAW = 8,                                  // group address width
-    parameter GRPID = 0,                                  // group ID
     // for development only (fixed )
     parameter CW = 32,                                    // umi data width
     parameter AW = 64,                                    // address width
@@ -93,7 +90,6 @@ module lumi_regs
    // Beginning of automatic wires (for undeclared instantiated-module outputs)
    wire [1:0]           reg_prot;
    wire                 reg_read;
-   wire [RW/8-1:0]      reg_wstrb;
    // End of automatics
 
    // registers
@@ -258,15 +254,13 @@ module lumi_regs
    /* umi_regif AUTO_TEMPLATE(
     .udev_resp_data   (udev_resp_data[RW-1:0]),
     .udev_req_data    (udev_req_data[RW-1:0]),
+    .reg_wdata        (reg_wdata[RW-1:0]),
+    .reg_rdata        (reg_rdata[RW-1:0]),
     );*/
    umi_regif #(.DW(RW),
                .AW(AW),
                .CW(CW),
-               .RW(RW),
-               .RAW(RAW),
-               .GRPOFFSET(GRPOFFSET),
-               .GRPAW(GRPAW),
-               .GRPID(GRPID))
+               .RAW(RAW))
    umi_regif (.reg_err          (2'b0),
               .reg_ready        (1'b1),
               /*AUTOINST*/
@@ -280,8 +274,7 @@ module lumi_regs
               .reg_write        (reg_write),
               .reg_read         (reg_read),
               .reg_addr         (reg_addr[RAW-1:0]),
-              .reg_wdata        (reg_wdata[RW-1:0]),
-              .reg_wstrb        (reg_wstrb[RW/8-1:0]),
+              .reg_wdata        (reg_wdata[RW-1:0]),     // Templated
               .reg_prot         (reg_prot[1:0]),
               // Inputs
               .clk              (clk),
@@ -292,7 +285,7 @@ module lumi_regs
               .udev_req_srcaddr (udev_req_srcaddr[AW-1:0]),
               .udev_req_data    (udev_req_data[RW-1:0]), // Templated
               .udev_resp_ready  (udev_resp_ready),
-              .reg_rdata        (reg_rdata[RW-1:0]));
+              .reg_rdata        (reg_rdata[RW-1:0]));    // Templated
 
    // Write Decode
    assign write_ctrl        = reg_write & (reg_addr[7:2]==LUMI_CTRL[7:2]);
