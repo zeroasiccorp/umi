@@ -21,19 +21,20 @@
  * the module with a different clock domain, use the umi_fifo module.
  *
  * The module translates a SUMI request into a APB requester interface.
- * Read data is returned as SUMI response packets. Requests can occur
- * at a maximum rate of one transaction every two cycles!
+ * Read data is returned as SUMI response packets. A posted write takes
+ * two cycles (setup, access); a read or write takes three (setup,
+ * access, response taken).
  *
- * This module can also check if the incoming access is within the designated
- * address range by setting the GRPOFFSET, GRPAW, and GRPID parameter.
- * The address range [GRPOFFSET+:GRPAW] is checked against GRPID for a match.
- * To disable the check, set the GRPAW to 0.
+ * Address decode is the fabric's: every request that reaches the module
+ * is executed on the low RAW address bits. The UMI and APB data width is
+ * DW, a power of two, DW >= 16; on a wider bus the interconnect narrows
+ * the request and zero extends the response.
  *
  * Supported: single-word (LEN = 0) reads, writes and posted writes of
- * 2^SIZE <= RW/8 bytes at an address aligned to 2^SIZE. UMI data is LSB
+ * 2^SIZE <= DW/8 bytes at an address aligned to 2^SIZE. UMI data is LSB
  * aligned; on APB the bytes sit in their address lanes:
  *
- *   - apb_paddr is the request address aligned down to RW/8 bytes, the
+ *   - apb_paddr is the request address aligned down to DW/8 bytes, the
  *     byte offset in the word is carried by the lanes
  *   - write: apb_pwdata = data << (8 * offset), apb_pstrb sets the
  *     2^SIZE strobes at the offset (a slave must honor apb_pstrb)
@@ -41,24 +42,25 @@
  *     bytes of apb_prdata shifted down to bit 0, the bytes above 2^SIZE
  *     zero
  *
- * Anything else gets an error response without an APB transfer (UMI
- * spec 3.4): a read, write or atomic with SIZE > RW/8, a misaligned
- * address, LEN > 0, or an atomic returns DEVERR (an atomic returns
- * RESP_RD, as any atomic does), with no data; one outside the group
- * (GRPAW > 0) returns NETERR. A posted write, RDMA or other request that
- * cannot be executed is dropped silently, as the spec allows (no
- * response). apb_pslverr returns DEVERR.
+ * Errors (UMI spec 3.4): a read or write with SIZE > DW/8, a misaligned
+ * address or LEN > 0 returns DEVERR. Such a request, and such a posted
+ * write, is not blocked: it still makes its APB transfer, with undefined
+ * strobes, and the location may be updated (UMI spec 3.3.9). An error
+ * response has no data, and a write response has no data. apb_pslverr
+ * returns DEVERR. An atomic gets DEVERR (RESP_RD, as any atomic) without
+ * an APB transfer. RDMA and other requests are dropped silently (no
+ * response).
+ *
+ * Exclusive access is not supported and EX is ignored (a register
+ * device, README 3.3.8): an exclusive read or write is executed as a
+ * normal one and answered OK.
  *
  ******************************************************************************/
 
 module umi2apb #(parameter AW = 64,        // UMI address width
                  parameter CW = 32,        // UMI cmd width
-                 parameter DW = 256,       // UMI data width
-                 parameter RW = 64,        // APB register width
-                 parameter RAW = 64,       // APB address width
-                 parameter GRPOFFSET = 24, // group address offset
-                 parameter GRPAW = 0,      // group address width
-                 parameter GRPID = 0       // group ID
+                 parameter DW = 64,        // UMI and APB data width
+                 parameter RAW = 64        // APB address width
                  )
    (// module operates on apb clk domain
     input             apb_nreset,  // apb asycn nreset
@@ -80,19 +82,19 @@ module umi2apb #(parameter AW = 64,        // UMI address width
     output reg        apb_penable, // enable
     output            apb_pwrite,  // 0=read, 1=write
     output [RAW-1:0]  apb_paddr,   // register address
-    output [RW-1:0]   apb_pwdata,  // write data
-    output [RW/8-1:0] apb_pstrb,   // strobe
+    output [DW-1:0]   apb_pwdata,  // write data
+    output [DW/8-1:0] apb_pstrb,   // strobe
     output [2:0]      apb_pprot,   // protection type
     output            apb_psel,    // select
     input             apb_pready,  // ready
-    input [RW-1:0]    apb_prdata,  // read data
+    input [DW-1:0]    apb_prdata,  // read data
     input             apb_pslverr  // error
     );
 
 `include "umi_messages.vh"
 
    // log2 of the bytes per APB word (the byte offset width)
-   localparam OFFW = $clog2(RW/8);
+   localparam OFFW = $clog2(DW/8);
 
   //####################################
   // Registers
@@ -100,20 +102,19 @@ module umi2apb #(parameter AW = 64,        // UMI address width
   reg [CW-1:0]    udev_req_cmd_r;
   reg [AW-1:0]    udev_req_dstaddr_r;
   reg [AW-1:0]    udev_req_srcaddr_r;
-  reg [RW-1:0]    udev_req_data_r;
+  reg [DW-1:0]    udev_req_data_r;
 
   reg [1:0]       err_r;
-  reg [RW-1:0]    rdata_r;
+  reg [DW-1:0]    rdata_r;
 
   //####################################
   // Wires
   //####################################
   wire            accept;
-  wire            group_match;
 
   wire [CW-1:0]   cmd_packet;
   wire [AW-1:0]   addr_packet;
-  wire [RW-1:0]   data_packet;
+  wire [DW-1:0]   data_packet;
   wire [4:0]      cmd_opcode;
   wire [2:0]      cmd_size;
   wire [7:0]      cmd_len;
@@ -126,30 +127,24 @@ module umi2apb #(parameter AW = 64,        // UMI address width
   wire [OFFW:0]   size_mask;
   wire            size_ok;
   wire            aligned;
-  wire            executable;
+  wire            run;
+  wire            bad;
   wire            needs_resp;
   wire            apb_start;
   wire            err_start;
-  wire [RW/8-1:0] byte_mask;
+  wire [DW/8-1:0] byte_mask;
 
   wire            apb_bus_fire;
   wire            capture_resp;
   wire            op_read_resp;
   wire [OFFW:0]   resp_offset;
   wire [2:0]      resp_size;
-  wire [RW-1:0]   rdata_shift;
-  wire [RW-1:0]   rdata_mask;
+  wire [DW-1:0]   rdata_shift;
+  wire [DW-1:0]   rdata_mask;
 
   //############################
   //# UMI Request
   //############################
-
-  generate
-    if (GRPAW != 0)
-      assign group_match = (addr_packet[GRPOFFSET+:GRPAW]==GRPID[GRPAW-1:0]);
-    else
-      assign group_match = 1'b1;
-  endgenerate
 
   // every request offered while idle is taken (executed, answered with an
   // error, or dropped), so none is ever left without a response it needs
@@ -161,14 +156,14 @@ module umi2apb #(parameter AW = 64,        // UMI address width
       udev_req_cmd_r     <= udev_req_cmd;
       udev_req_dstaddr_r <= udev_req_dstaddr;
       udev_req_srcaddr_r <= udev_req_srcaddr;
-      udev_req_data_r    <= udev_req_data[RW-1:0];
+      udev_req_data_r    <= udev_req_data;
     end
 
   // the request: the incoming one in its accept cycle (the APB setup
   // phase), the registered one after
   assign cmd_packet  = accept ? udev_req_cmd : udev_req_cmd_r;
   assign addr_packet = accept ? udev_req_dstaddr : udev_req_dstaddr_r;
-  assign data_packet = accept ? udev_req_data[RW-1:0] : udev_req_data_r[RW-1:0];
+  assign data_packet = accept ? udev_req_data : udev_req_data_r;
 
   assign cmd_opcode = cmd_packet[UMI_OPCODE_MSB:UMI_OPCODE_LSB];
   assign cmd_size   = cmd_packet[UMI_SIZE_MSB:UMI_SIZE_LSB];
@@ -189,31 +184,34 @@ module umi2apb #(parameter AW = 64,        // UMI address width
   assign size_ok    = ({29'b0, cmd_size} <= OFFW);
   assign aligned    = ~|(offset & size_mask);
 
-  // a single-word read or write of at most RW bits, aligned, in the group
-  assign executable = (cmd_read | cmd_write | cmd_posted) & size_ok &
-                      aligned & (cmd_len == 8'b0) & group_match;
+  // a read, a write or a posted write makes an APB transfer
+  assign run        = cmd_read | cmd_write | cmd_posted;
 
-  // a request that cannot be executed still gets its response (posted
+  // not a single-word access of at most DW bits, aligned: flagged in the
+  // response, not blocked, which keeps it off the request to APB path
+  assign bad        = ~(size_ok & aligned & (cmd_len == 8'b0));
+
+  // a request without an APB transfer still gets its response (posted
   // writes, RDMA and other requests have none)
   assign needs_resp = cmd_read | cmd_write | cmd_atomic;
 
-  assign apb_start  = accept & executable;
-  assign err_start  = accept & ~executable & needs_resp;
+  assign apb_start  = accept & run;
+  assign err_start  = accept & ~run & needs_resp;
 
   //############################
   //# APB Mapping
   //############################
 
   // the 2^SIZE byte lanes at the offset
-  assign byte_mask[RW/8-1:0] = ~({(RW/8){1'b1}} << (1 << cmd_size)) << offset;
+  assign byte_mask[DW/8-1:0] = ~({(DW/8){1'b1}} << (1 << cmd_size)) << offset;
 
   assign apb_psel    = apb_start | apb_penable;
   assign apb_pwrite  = cmd_write | cmd_posted;
   assign apb_pprot   = {1'b0, cmd_prot[1:0]};
-  assign apb_pstrb   = apb_pwrite ? byte_mask[RW/8-1:0] : {(RW/8){1'b0}};
+  assign apb_pstrb   = apb_pwrite ? byte_mask[DW/8-1:0] : {(DW/8){1'b0}};
 
   assign apb_paddr   = {addr_packet[RAW-1:OFFW], {OFFW{1'b0}}};
-  assign apb_pwdata  = data_packet[RW-1:0] << {offset, 3'b000};
+  assign apb_pwdata  = data_packet[DW-1:0] << {offset, 3'b000};
 
   always @(posedge apb_pclk or negedge apb_nreset)
     if (~apb_nreset)
@@ -244,19 +242,20 @@ module umi2apb #(parameter AW = 64,        // UMI address width
   // above 2^SIZE zero
   assign resp_offset[OFFW:0] = {1'b0, udev_req_dstaddr_r[OFFW-1:0]};
   assign resp_size[2:0]      = udev_req_cmd_r[UMI_SIZE_MSB:UMI_SIZE_LSB];
-  assign rdata_shift[RW-1:0] = apb_prdata[RW-1:0] >> {resp_offset, 3'b000};
-  assign rdata_mask[RW-1:0]  = ~({RW{1'b1}} << (8 << resp_size));
+  assign rdata_shift[DW-1:0] = apb_prdata[DW-1:0] >> {resp_offset, 3'b000};
+  assign rdata_mask[DW-1:0]  = ~({DW{1'b1}} << (8 << resp_size));
 
-  // ERR: DEVERR on apb_pslverr; an error response has no data: DEVERR,
-  // or NETERR outside the group
+  // ERR: DEVERR for an unsupported shape, apb_pslverr or an atomic; only
+  // a read without error carries data
   always @(posedge apb_pclk)
     if (capture_resp) begin
-      rdata_r <= rdata_shift[RW-1:0] & rdata_mask[RW-1:0];
-      err_r   <= {apb_pslverr, 1'b0};
+      rdata_r <= (cmd_read & ~bad & ~apb_pslverr) ?
+                 (rdata_shift[DW-1:0] & rdata_mask[DW-1:0]) : {DW{1'b0}};
+      err_r   <= (bad | apb_pslverr) ? 2'b10 : 2'b00;
     end
     else if (err_start) begin
-      rdata_r <= {RW{1'b0}};
-      err_r   <= group_match ? 2'b10 : 2'b11;
+      rdata_r <= {DW{1'b0}};
+      err_r   <= 2'b10;
     end
 
   // an atomic is answered with RESP_RD, as an executed atomic is
@@ -270,6 +269,6 @@ module umi2apb #(parameter AW = 64,        // UMI address width
 
   assign udev_resp_dstaddr[AW-1:0] = udev_req_srcaddr_r[AW-1:0];
   assign udev_resp_srcaddr[AW-1:0] = udev_req_dstaddr_r[AW-1:0];
-  assign udev_resp_data[DW-1:0]    = {{(DW-RW){1'b0}}, rdata_r[RW-1:0]};
+  assign udev_resp_data[DW-1:0]    = rdata_r[DW-1:0];
 
 endmodule
