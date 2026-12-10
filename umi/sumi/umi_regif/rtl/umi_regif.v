@@ -18,62 +18,52 @@
  * Documentation:
  *
  * - The module translates a UMI request into a simple register interface
- *   of RW-bit registers at RW/8-byte aligned addresses.
+ *   of DW-bit registers at DW/8-byte aligned addresses.
  *
- * - Executed: REQ_READ, REQ_WRITE and REQ_POSTED of (LEN+1)*2^SIZE bytes,
- *   at most DW/8, at an address aligned to 2^SIZE. The access is split into
- *   one register cycle per RW/8-byte register it touches, lowest address
- *   first: a 32-bit access with RW=32 is one cycle, a 64-bit access two.
- *
- * - UMI data is LSB aligned. Write data moves to the byte lanes of the
- *   address and reg_wstrb marks the bytes written; read data moves down to
- *   bit 0 and bytes outside the access read 0. reg_wstrb is also valid
- *   during a read, for registers with read side effects.
+ * - Supported: REQ_READ, REQ_WRITE and REQ_POSTED of one register,
+ *   2^SIZE = DW/8, LEN = 0, at an address aligned to DW/8. Each is one
+ *   register cycle in the accept cycle. reg_wdata is udev_req_data and
+ *   the response data is reg_rdata. On a wider bus the interconnect
+ *   narrows the request and zero extends the response (UMI data is LSB
+ *   aligned).
  *
  * - reg_addr is the byte address of the register (low bits zero). Read
- *   data must return in the same cycle as reg_read (no pipeline). A cycle
- *   is held until reg_ready is high.
+ *   data must return in the same cycle as reg_read (no pipeline). A
+ *   request is held until reg_ready is high.
  *
- * - Errors: a REQ_READ or REQ_WRITE that cannot be executed (size, length
- *   or alignment) and every REQ_ATOMIC get DEVERR with no register cycle.
- *   reg_err[1] set in any register cycle of an access is returned as that
- *   access's error (the first one wins). A response with ERR = DEVERR or
- *   NETERR carries no data (0). A REQ_POSTED that cannot be executed and
- *   all other request opcodes are dropped without a response.
+ * - Errors: any other read or write (SIZE, LEN or alignment) gets DEVERR.
+ *   It is not blocked: it still makes its register cycle, a full register
+ *   at reg_addr, so the register may be updated. A REQ_POSTED of that
+ *   kind is written the same way, without a response. Every REQ_ATOMIC
+ *   gets DEVERR with no register cycle. reg_err[1] in the register cycle
+ *   is returned as the error. A response with ERR = DEVERR
+ *   carries no data (0). All other request opcodes are dropped without a
+ *   response.
  *
- * - Exclusive access is not supported: an exclusive read is executed and
- *   answered OK, an exclusive write is not executed and answered OK
- *   (README 3.3.8). Exclusive requests with LEN != 0 get DEVERR.
+ * - Exclusive access is not supported and EX is ignored (README 3.3.8):
+ *   an exclusive read or write is executed as a normal one and answered
+ *   OK.
  *
- * - Address check: with GRPAW != 0 the address bits [GRPOFFSET+:GRPAW]
- *   must equal GRPID. A request outside the group is not executed; a read,
- *   write or atomic is answered NETERR. Set GRPAW = 0 to disable the check.
+ * - Address decode is the fabric's: every request that reaches the
+ *   module is executed on the low RAW address bits.
  *
- * - One request at a time, one per cycle: a new request is accepted in
- *   the cycle the previous response is taken. udev_req_ready depends
- *   combinationally on udev_resp_ready (as in umi_endpoint); the
- *   integrator must not make udev_resp_ready depend combinationally on
- *   udev_req_ready (insert a umi_buffer stage if a fabric would).
+ * - One request per cycle: a new request is accepted in the cycle the
+ *   previous response is taken. udev_req_ready depends combinationally on
+ *   udev_resp_ready (as in umi_endpoint); the integrator must not make
+ *   udev_resp_ready depend combinationally on udev_req_ready (insert a
+ *   umi_buffer stage if a fabric would).
  *
- * - Parameters: RW is a power of two, 16 <= RW <= DW. CW = 32.
- *
- * Demo:
- *
- * >> iverilog umi_regif.v -DTB_UMI_REGIF -y . -I.
- * >> ./a.out
+ * - Parameters: DW, the register width, is a power of two, DW >= 16.
+ *   CW = 32.
  *
  *****************************************************************************/
 
 module umi_regif
-  #(parameter RW = 32,        // register data width (RW<=DW)
-    parameter RAW = 32,       // register address width (RAW<=AW)
-    parameter GRPOFFSET = 24, // group address offset
-    parameter GRPAW = 0,      // group address width
-    parameter GRPID = 0,      // group ID
+  #(parameter RAW = 32,       // register address width (RAW<=AW)
     // umi standard parameters
     parameter CW = 32,        // command width
     parameter AW = 64,        // address width
-    parameter DW = 64         // data width
+    parameter DW = 32         // data and register width
     )
    (// clk, reset
     input               clk,       //clk
@@ -95,129 +85,65 @@ module umi_regif
     output              reg_write, // write enable
     output              reg_read,  // read request
     output [RAW-1:0]    reg_addr,  // register byte address
-    output [RW-1:0]     reg_wdata, // write data in its byte lanes
-    output [RW/8-1:0]   reg_wstrb, // byte strobes
+    output [DW-1:0]     reg_wdata, // write data
     output [1:0]        reg_prot,  // protection
-    input [RW-1:0]      reg_rdata, // read data
+    input [DW-1:0]      reg_rdata, // read data
     input [1:0]         reg_err,   // device error
     input               reg_ready  // device is ready
     );
 
 `include "umi_messages.vh"
 
-   localparam RB  = RW / 8;              // bytes per register
-   localparam RAL = $clog2(RB);          // register byte offset bits
-   localparam NB  = DW / 8;              // bytes per umi word
-   localparam XW  = DW + RW;             // data aligned to byte lanes
-   localparam XB  = XW / 8;
-   localparam SHW = $clog2(XB) + 1;      // read placement shift (bytes)
-   localparam LNB = $clog2(NB);          // log2 of bytes per umi word
+   localparam RAL = $clog2(DW / 8);      // register byte offset bits
 
-   localparam [RAW-1:0]  RBA  = RB[RAW-1:0];
-   localparam [SHW-1:0]  DWS  = NB[SHW-1:0];
-   localparam [SHW-1:0]  RWS  = RB[SHW-1:0];
-   localparam [15:0]     NB16 = NB[15:0];
+   localparam [2:0] RSZ = RAL[2:0];      // SIZE of a register access
 
    // local state
-   reg               busy;               // more register cycles to go
-   reg               wr_r;               // access is a write
-   reg               rsp_r;              // access is answered
-   reg [RAW-1:0]     addr_r;             // next register address
-   reg [DW-1:0]      wbuf;               // remaining write data
-   reg [NB-1:0]      sbuf;               // remaining byte strobes
-   reg [SHW-1:0]     rsh_r;              // read placement of next cycle
    reg [CW-1:27]     hdr_hi;             // request command, hostid
    reg [24:5]        hdr_lo;             // request command, size to ex
    reg [4:0]         rop_r;              // response opcode
    reg [1:0]         err_r;              // response error
-   reg [DW-1:0]      acc;                // read data
+   reg [DW-1:0]      rdata_r;            // response data
 
    // local wires
    wire [4:0]        req_opcode;
    wire [2:0]        req_size;
    wire [7:0]        req_len;
-   wire              req_ex;
    wire              cmd_read;
    wire              cmd_write;
    wire              cmd_posted;
    wire              cmd_atomic;
-   wire              match;
+   wire              legal;
    wire              beat;
-   wire [LNB:0]      nbytes;
-   wire [15:0]       nwords;
-   wire              fits;
-   wire              aligned;
-   wire              shape;
-   wire              do_read;
-   wire              do_write;
-   wire              access;
    wire              respond;
    wire [1:0]        err_req;
-   wire [RAL-1:0]    offset;
-   wire [NB-1:0]     lmask;
-   wire [XB-1:0]     bmask;
-   wire [XW-1:0]     xdata;
-   wire              cur_write;
-   wire              cur_resp;
-   wire [RB-1:0]     cur_strb;
-   wire [NB-1:0]     cur_rest_s;
-   wire [DW-1:0]     cur_rest_w;
-   wire [SHW-1:0]    cur_rsh;
-   wire              go;
-   wire              last;
-   wire              finish;
-   wire [RW-1:0]     rmask;
-   wire [XW-1:0]     rplace;
    wire [1:0]        err_cur;
-
-   genvar            i;
 
    //######################################
    // UMI Request
    //######################################
 
-   generate
-     if (GRPAW != 0)
-       begin : g_match
-          assign match = (udev_req_dstaddr[GRPOFFSET+:GRPAW] ==
-                          GRPID[GRPAW-1:0]);
-       end
-     else
-       begin : g_nomatch
-          assign match = 1'b1;
-       end
-   endgenerate
-
    assign req_opcode = udev_req_cmd[UMI_OPCODE_MSB:UMI_OPCODE_LSB];
    assign req_size   = udev_req_cmd[UMI_SIZE_MSB:UMI_SIZE_LSB];
    assign req_len    = udev_req_cmd[UMI_LEN_MSB:UMI_LEN_LSB];
-   assign req_ex     = udev_req_cmd[UMI_EX_BIT];
 
    assign cmd_read   = (req_opcode == UMI_REQ_READ);
    assign cmd_write  = (req_opcode == UMI_REQ_WRITE);
    assign cmd_posted = (req_opcode == UMI_REQ_POSTED);
    assign cmd_atomic = (req_opcode == UMI_REQ_ATOMIC);
 
-   // bytes in the access, (LEN+1)*2^SIZE <= DW/8, as LEN < (DW/8) >> SIZE;
-   // nbytes is exact when the access fits
-   assign nwords  = NB16 >> req_size;
-   assign fits    = ({8'h00, req_len} < nwords);
-   assign nbytes  = ({{LNB{1'b0}}, 1'b1} + req_len[LNB:0]) << req_size;
-   assign aligned = ((udev_req_dstaddr[6:0] & ~(7'h7F << req_size)) == 7'h00);
-   assign shape   = fits & aligned & (~req_ex | (req_len == 8'h00));
+   // one register, aligned
+   assign legal   = (req_size == RSZ) & (req_len == 8'h00) &
+                    ~|udev_req_dstaddr[RAL-1:0];
 
-   assign do_read  = cmd_read & match & shape;
-   assign do_write = ((cmd_write & ~req_ex) | cmd_posted) & match & shape;
-   assign access   = do_read | do_write;
-   assign respond  = cmd_read | cmd_write | cmd_atomic;
+   assign respond = cmd_read | cmd_write | cmd_atomic;
 
-   assign err_req = ~respond                       ? 2'b00 :
-                    ~match                         ? 2'b11 : // NETERR
-                    (cmd_atomic | ~shape)          ? 2'b10 : // DEVERR
-                                                     2'b00;
+   // an unsupported request is flagged in the response (not blocked)
+   assign err_req = (cmd_atomic | ~legal) ? 2'b10 : // DEVERR
+                                            2'b00;
 
    // a new request while the previous response is being taken
-   assign udev_req_ready = reg_ready & ~busy &
+   assign udev_req_ready = reg_ready &
                            (udev_resp_ready | ~udev_resp_valid);
 
    // request accepted
@@ -227,106 +153,47 @@ module umi_regif
    // Register Interface
    //######################################
 
-   // byte strobes and write data of the access in its byte lanes, from
-   // the first register on
-   assign offset = udev_req_dstaddr[RAL-1:0];
-   assign lmask  = ~({NB{1'b1}} << nbytes);
-   assign bmask  = {{RB{1'b0}}, lmask} << offset;
-   assign xdata  = {{RW{1'b0}}, udev_req_data} << {offset, 3'b000};
-
-   // the first register cycle is the accept cycle, the rest follow
-   assign cur_write  = busy ? wr_r : do_write;
-   assign cur_resp   = busy ? rsp_r : respond;
-   assign cur_strb   = busy ? sbuf[RB-1:0] : bmask[RB-1:0];
-   assign cur_rest_s = busy ? (sbuf >> RB) : bmask[XB-1:RB];
-   assign cur_rest_w = busy ? (wbuf >> RW) : xdata[XW-1:RW];
-   assign cur_rsh    = busy ? rsh_r : (DWS + {{(SHW-RAL){1'b0}}, offset});
-
-   assign go     = (beat & access) | (busy & reg_ready);
-   assign last   = ~|cur_rest_s;
-
-   assign reg_write = go & cur_write;
-   assign reg_read  = go & ~cur_write;
-   assign reg_addr  = busy ? addr_r :
-                      {udev_req_dstaddr[RAW-1:RAL], {RAL{1'b0}}};
-   assign reg_wdata = busy ? wbuf[RW-1:0] : xdata[RW-1:0];
-   assign reg_wstrb = cur_strb;
-   assign reg_prot  = busy ? hdr_lo[UMI_PROT_MSB:UMI_PROT_LSB] :
-                      udev_req_cmd[UMI_PROT_MSB:UMI_PROT_LSB];
-
-   always @ (posedge clk or negedge nreset)
-     if (!nreset)
-       busy <= 1'b0;
-     else if (go)
-       busy <= ~last;
-
-   always @ (posedge clk)
-     begin
-        if (beat)
-          begin
-             wr_r  <= do_write;
-             rsp_r <= respond;
-          end
-        if (go)
-          begin
-             addr_r <= reg_addr + RBA;
-             wbuf   <= cur_rest_w;
-             sbuf   <= cur_rest_s;
-             rsh_r  <= cur_rsh - RWS;
-          end
-     end
+   assign reg_write = beat & (cmd_write | cmd_posted);
+   assign reg_read  = beat & cmd_read;
+   assign reg_addr  = {udev_req_dstaddr[RAW-1:RAL], {RAL{1'b0}}};
+   assign reg_wdata = udev_req_data;
+   assign reg_prot  = udev_req_cmd[UMI_PROT_MSB:UMI_PROT_LSB];
 
    //######################################
    // UMI Response
    //######################################
 
-   // read data bytes of this cycle, placed at their offset in the response
-   generate
-     for (i = 0; i < RB; i = i + 1)
-       begin : g_rmask
-          assign rmask[8*i+:8] = {8{cur_strb[i]}};
-       end
-   endgenerate
+   // the request error wins over the device error
+   assign err_cur = err_req[1]                            ? err_req :
+                    ((reg_read | reg_write) & reg_err[1]) ? reg_err :
+                                                            2'b00;
 
-   assign rplace = {reg_rdata & rmask, {DW{1'b0}}} >> {cur_rsh, 3'b000};
-
-   // first device error of the access wins
-   assign err_cur = beat ? err_req : err_r;
-
-   assign finish = (beat & respond & ~access) | (go & last & cur_resp);
-
-   //1. Set when the last register cycle of an answered request is done,
-   //   or when an answered request is accepted without one
+   //1. Set when an answered request is accepted
    //2. If no new response and output is ready, clear
    always @(posedge clk or negedge nreset)
      if (!nreset)
        udev_resp_valid <= 1'b0;
-     else if (finish)
+     else if (beat & respond)
        udev_resp_valid <= 1'b1;
      else if (udev_resp_ready)
        udev_resp_valid <= 1'b0;
 
    always @ (posedge clk)
-     begin
-        if (beat)
-          begin
-             hdr_hi            <= udev_req_cmd[CW-1:UMI_USER_MSB+1];
-             hdr_lo            <= udev_req_cmd[UMI_USER_LSB-1:UMI_OPCODE_MSB+1];
-             rop_r             <= cmd_write ? UMI_RESP_WRITE : UMI_RESP_READ;
-             udev_resp_dstaddr <= udev_req_srcaddr;
-             udev_resp_srcaddr <= udev_req_dstaddr;
-          end
-        if (beat | go)
-          err_r <= (go & reg_err[1] & ~err_cur[1]) ? reg_err : err_cur;
-        if (beat)
-          acc <= do_read ? rplace[DW-1:0] : {DW{1'b0}};
-        else if (go & ~wr_r)
-          acc <= acc | rplace[DW-1:0];
-     end
+     if (beat)
+       begin
+          hdr_hi            <= udev_req_cmd[CW-1:UMI_USER_MSB+1];
+          hdr_lo            <= udev_req_cmd[UMI_USER_LSB-1:UMI_OPCODE_MSB+1];
+          rop_r             <= cmd_write ? UMI_RESP_WRITE : UMI_RESP_READ;
+          err_r             <= err_cur;
+          rdata_r           <= (cmd_read & ~err_cur[1]) ? reg_rdata :
+                                                          {DW{1'b0}};
+          udev_resp_dstaddr <= udev_req_srcaddr;
+          udev_resp_srcaddr <= udev_req_dstaddr;
+       end
 
    // all fields but opcode and error are those of the request
    assign udev_resp_cmd = {hdr_hi, err_r, hdr_lo, rop_r};
 
-   assign udev_resp_data = acc & {DW{~err_r[1]}};
+   assign udev_resp_data = rdata_r;
 
 endmodule
