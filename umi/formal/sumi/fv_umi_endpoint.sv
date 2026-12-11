@@ -28,6 +28,11 @@
  *   a_ep_mem_onehot0  loc_read, loc_write and loc_atomic never overlap:
  *                     one request drives at most one kind of memory
  *                     operation
+ *   a_ep_addr         the device address is the request DSTADDR, every
+ *                     cycle (one access per request, see below). Held
+ *                     even with no access: the endpoint's split offset
+ *                     is visible only here, and without it the
+ *                     induction step may start mid-split
  *   a_ep_ex_gate      (EXEN=1) an exclusive write is answered EXOK
  *                     exactly when it reached memory: a failed
  *                     exclusive write writes nothing (README 3.3.8)
@@ -65,11 +70,11 @@
  * room. A cycle-local "a posted write leaves the response side quiet"
  * law would say nothing the accounting law does not already say.
  *
- * The register-side outputs that are single assigns off the request
- * word -- loc_addr, loc_wrdata -- are not asserted against their own
- * expressions, which would be the code read back. What is asserted
- * about the memory side is the part that is not a restatement:
- * a_ep_mem_onehot0.
+ * loc_wrdata is not asserted against its own expression, which would
+ * be the code read back. What is asserted about the memory side is
+ * the part that is not a restatement: a_ep_mem_onehot0, and a_ep_addr
+ * (the address is DSTADDR plus the split offset, so it is not a single
+ * assign off the request word).
  *
  * Outside these laws: the memory behind loc_*, error propagation, the
  * atomic arithmetic (that is fv_umi_memif), and requests the endpoint
@@ -346,6 +351,10 @@ module fv_umi_endpoint #(
         a_ep_mem_onehot0 : assert (({2'b0, loc_read}
                                   + {2'b0, loc_write}
                                   + {2'b0, loc_atomic}) <= 3'd1);
+        // one access per request, so the device address is the request
+        // DSTADDR. Held every cycle, not only on an access: that is what
+        // keeps the split offset at zero in the induction step
+        a_ep_addr : assert (loc_addr == req_dstaddr);
     end
 
     always @(posedge clk)
