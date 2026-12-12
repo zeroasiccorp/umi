@@ -51,7 +51,7 @@ holding the violating values. Open the row *before* the one the log names.
 | `sumi/fv_umi_stream` | `umi_stream` | a legal handshake on all four faces at once, the two UMI and the two USI (bounded, clocks tied) | 2 | 4 |
 | `sumi/fv_umi_memif` | `umi_memif` | the nine atomic operations against their arithmetic, and the arm that resolves an undefined ATYPE | 2 | 4 |
 | `sumi/fv_umi_regif` | `umi_regif` | the register interface answers the right kind of request and keeps the response handshake (any request, any reg_ready stall) | 4 | 3 |
-| `sumi/fv_umi_endpoint` | `umi_endpoint` | request to memory operation to response: one memory op per request, the right response kind, back to the requester, and the answers owed are accounted for | 3 | 5 |
+| `sumi/fv_umi_endpoint` | `umi_endpoint` | request to memory operation to response for requests of one device access: one memory op per request, the right response kind, back to the requester, and the answers owed are accounted for (split requests: `tests/sumi/test_endpoint_testbench.py`) | 2 | 4 |
 | `sumi/fv_umi_ram` | `umi_ram` | an answer is only offered to a port whose id bit it carries; the response channel's rule 3 failure is pinned (bounded) | 3 | 2 |
 | `sumi/fv_umi_fifoflex` | `umi_fifoflex` | bytes are conserved across a width change at `SPLIT=0` and on the merge arm; `SPLIT=1` is pinned as not conserving them (bounded) | 4 | 3 |
 | `sumi/fv_umi_switch` | `umi_switch` | the output handshake on every port, with the ready merge active across one and two outputs (bounded) | 4 | 1 |
@@ -67,7 +67,7 @@ holding the violating values. Open the row *before* the one the log names.
 | `adapters/fv_umi_address_remap` | `umi_address_remap` | local traffic leaves its address untouched, only DSTADDR may change, and the output channel keeps the handshake (unbounded) | 3 | 3 |
 | `adapters/fv_umi_data_aggregator` | `umi_data_aggregator` | a merged output carries the address of the first beat that went into it, and the output channel keeps the handshake. Byte conservation is not asserted -- see the harness header (bounded) | 2 | 2 |
 
-135 green rows and 132 fault rows, 267 in all, over 30 harnesses.
+134 green rows and 131 fault rows, 265 in all, over 30 harnesses.
 `fifo:identity` is marked `formal_deep`: it runs in the scheduled
 Formal Deep workflow, not on pull requests.
 
@@ -84,14 +84,13 @@ its ASSUME face is not covered (see the scope note below).
 ## What does not hold
 
 
-Eight blocks do not satisfy a law a reader would expect, and each such
+Seven blocks do not satisfy a law a reader would expect, and each such
 law has a row that REQUIRES the failure so it cannot regress into
-silence -- ten rows over the eight blocks. Nothing is injected on
+silence -- nine rows over the seven blocks. Nothing is injected on
 any of them: the shipped configuration is the subject.
 
 | row | what it requires to fail | why |
 |---|---|---|
-| `endpoint:fault_cap` | `a_ep_outstanding` | the `REG=1` arm holds two answers, not one, so the `REG=0` accounting law does not carry over |
 | `ram:fault_stable` | `RULE3_dstaddr_stable` | the broadcast response address moves while an answer is standing unaccepted |
 | `fifoflex:fault_split` | `a_flex_conserve` | at `SPLIT=1`, the arm `umi_memagent` instantiates, more bytes are delivered than were accepted |
 | `axil:fault_lane` | `a_axil_wdata_lane` | the byte-lane shift amount `(req_data_shift << 3)` is evaluated at the 3-bit width of `req_data_shift`, so it is always zero and an unaligned access is never shifted into its lane |
