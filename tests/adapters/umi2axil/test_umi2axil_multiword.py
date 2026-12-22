@@ -24,15 +24,16 @@ async def test_multiword(dut: SimHandleBase):
     env.model[0:len(pattern)] = pattern
 
     cases = [
-        # opcode, addr, size, len
+        # opcode, addr, size, len (addresses aligned to the bus width;
+        # requests starting at a lane offset: see test_unaligned)
         (SumiCmdType.UMI_REQ_WRITE, 0x100, 0, bb - 1),        # bytes filling the bus, one beat
-        (SumiCmdType.UMI_REQ_WRITE, 0x112, 1, bb // 2 - 2),   # halfwords, ends on the boundary
-        (SumiCmdType.UMI_REQ_WRITE, 0x125, 0, bb - 1),        # crosses the boundary: two beats
-        (SumiCmdType.UMI_REQ_WRITE, 0x134, 2, bb // 4 - 1),   # words, crosses the boundary
+        (SumiCmdType.UMI_REQ_WRITE, 0x110, 1, bb // 2 - 2),   # halfwords, partial strobe
+        (SumiCmdType.UMI_REQ_WRITE, 0x120, 2, bb // 4 - 1),   # words filling the bus
+        (SumiCmdType.UMI_REQ_WRITE, 0x130, 0, 2),             # three bytes
         (SumiCmdType.UMI_REQ_READ, 0x100, 0, bb - 1),
-        (SumiCmdType.UMI_REQ_READ, 0x125, 0, bb - 1),
-        (SumiCmdType.UMI_REQ_READ, 0x200, 3, 3),              # 4 words of 8 bytes
-        (SumiCmdType.UMI_REQ_READ, 0x203, 0, 2 * bb - 1),     # three beats
+        (SumiCmdType.UMI_REQ_READ, 0x130, 0, 2),
+        (SumiCmdType.UMI_REQ_READ, 0x200, 3, 3),              # 4 words of 8 bytes: four beats
+        (SumiCmdType.UMI_REQ_READ, 0x208, 0, 2 * bb + 2),     # three beats, last one partial
         (SumiCmdType.UMI_REQ_READ, 0x300, 0, 255),            # maximum LEN
     ]
 

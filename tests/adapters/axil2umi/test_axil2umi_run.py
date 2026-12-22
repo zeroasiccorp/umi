@@ -3,7 +3,7 @@ import pytest
 from siliconcompiler import Sim
 from siliconcompiler.targets.dvflow_cocotb import dvflow_cocotb
 
-from umi.adapters.umi2axil.umi2axil import UMI2AXIL
+from umi.adapters.axil2umi.axil2umi import AXIL2UMI
 
 from cocotb_utils import CocotbSimEnv
 
@@ -12,23 +12,22 @@ class TbDesign(CocotbSimEnv):
 
     def __init__(self):
         super().__init__(
-            name="tb_umi2axil",
-            topmodule="umi2axil",
+            name="tb_axil2umi",
+            topmodule="axil2umi",
             files=[
-                "adapters/umi2axil/test_basic_WR.py",
-                "adapters/umi2axil/test_posted_write.py",
-                "adapters/umi2axil/test_multiword.py",
-                "adapters/umi2axil/test_error_resp.py",
-                "adapters/umi2axil/test_backpressure.py",
-                "adapters/umi2axil/test_random_stimulus.py",
+                "adapters/axil2umi/test_axil2umi_basic.py",
+                "adapters/axil2umi/test_axil2umi_strobes.py",
+                "adapters/axil2umi/test_axil2umi_error_resp.py",
+                "adapters/axil2umi/test_axil2umi_backpressure.py",
+                "adapters/axil2umi/test_axil2umi_random_stimulus.py",
             ],
-            dep=[UMI2AXIL()]
+            dep=[AXIL2UMI()]
         )
 
 
 @pytest.mark.cocotb
 @pytest.mark.parametrize("simulator", ["icarus", "verilator"])
-def test_umi2axil(simulator, output_wave=False):
+def test_axil2umi(simulator, output_wave=False):
     project = Sim(TbDesign())
     project.add_fileset("testbench.cocotb")
 

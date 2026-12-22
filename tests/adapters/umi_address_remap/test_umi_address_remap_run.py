@@ -15,8 +15,8 @@ class TbDesign(CocotbSimEnv):
             name="tb_umi_address_remap",
             topmodule="umi_address_remap",
             files=[
-                "adapters/umi_address_remap/test_directed.py",
-                "adapters/umi_address_remap/test_random.py",
+                "adapters/umi_address_remap/test_umi_address_remap_directed.py",
+                "adapters/umi_address_remap/test_umi_address_remap_random.py",
             ],
             dep=[AddressRemap()]
         )

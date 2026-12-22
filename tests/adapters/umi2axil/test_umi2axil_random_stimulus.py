@@ -26,8 +26,8 @@ async def test_random_stimulus(
     test_n_transactions=256
 ):
     """
-    Random reads, writes and posted writes of random SIZE, LEN, address and
-    CMD fields, with random valid/ready on the UMI side and random ready and
+    Random reads, writes and posted writes of random SIZE, LEN, bus width
+    aligned address and CMD fields, with random valid/ready on the UMI side and random ready and
     valid pauses on every AXI-Lite channel. Responses, AXI beats and the
     final memory are checked against the reference model.
     """
@@ -51,7 +51,8 @@ async def test_random_stimulus(
         max_words = (env.bus_bytes >> size) * (4 if opcode == SumiCmdType.UMI_REQ_READ else 1)
         length = randint(0, max_words - 1)
         nbytes = (length + 1) << size
-        addr = randint(0, (env.mem_size - nbytes) >> size) << size
+        # Bus width aligned start (lane offsets: see test_unaligned)
+        addr = randint(0, (env.mem_size - nbytes) // env.bus_bytes) * env.bus_bytes
         srcaddr = randint(0, 2**48 - 1)
 
         req = make_request(

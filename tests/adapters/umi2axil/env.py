@@ -28,7 +28,10 @@ def make_request(opcode, da, sa, size, length, data=None, eom=1, **fields):
     """Build a UMI request. Extra CMD fields (qos, prot, eof, ex, u, hostid)
     are passed through as keyword arguments."""
     nbytes = (length + 1) << size
-    if data is None:
+    if opcode == SumiCmdType.UMI_REQ_READ:
+        # A read request carries no data (and may ask for more than the bus)
+        data = b""
+    elif data is None:
         data = bytes(nbytes)
     return SumiTransaction(
         cmd=SumiCmd.from_fields(

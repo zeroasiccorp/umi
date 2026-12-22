@@ -11,7 +11,8 @@ from adapters.umi2axil.env import UMI2AXILEnv, make_request
 @cocotb.test(timeout_time=1, timeout_unit="ms")
 async def test_basic_WR(dut: SimHandleBase):
     """
-    Single-word writes and reads of every SIZE up to the bus width:
+    Single-word writes and reads of every SIZE up to the bus width, at bus
+    width aligned addresses (sub-bus lane offsets: see test_unaligned):
       1. Write, then check the AXI-Lite memory and the AXI beats
       2. Read back, the response carries the written data
       3. Response cmd mirrors the request and dstaddr is the request srcaddr
@@ -25,8 +26,8 @@ async def test_basic_WR(dut: SimHandleBase):
     max_size = (env.bus_bytes - 1).bit_length()
     for size in range(max_size + 1):
         nbytes = 1 << size
-        for lane in range(0, env.bus_bytes, nbytes):
-            addr = 0x100 + 0x40 * size + lane
+        for lane in range(4):
+            addr = 0x100 + 0x40 * size + env.bus_bytes * lane
             data = bytes((0x10 * size + lane + i) & 0xFF for i in range(nbytes))
 
             await env.send(make_request(SumiCmdType.UMI_REQ_WRITE, addr, srcaddr + addr, size, 0, data,
