@@ -7,7 +7,7 @@ from .umi_endpoint.umi_endpoint import Endpoint
 from .umi_exclusive.umi_exclusive import Exclusive
 from .umi_fifo.umi_fifo import Fifo
 from .umi_fifoflex.umi_fifoflex import FifoFlex
-from .umi_gpio.umi_gpio import Gpio
+from .umi_gpio.umi_gpio import GPIO
 from .umi_isolate.umi_isolate import Isolate
 from .umi_memagent.umi_memagent import MemAgent
 from .umi_memif.umi_memif import Memif
@@ -21,7 +21,7 @@ from .umi_regif.umi_regif import Regif
 from .umi_stream.umi_stream import Stream
 # from .umi_switch.umi_switch import Switch
 from .umi_tester.umi_tester import Tester
-from .uart_xactor.uart_xactor import UartXactor
+from .umi_uart.umi_uart import UART
 from .umi_unpack.umi_unpack import Unpack
 from .umi_demux.umi_demux import Demux
 
@@ -35,7 +35,7 @@ __all__ = ['Arbiter',
            'Exclusive',
            'Fifo',
            'FifoFlex',
-           'Gpio',
+           'GPIO',
            'Isolate',
            'MemAgent',
            'Memif',
@@ -48,6 +48,6 @@ __all__ = ['Arbiter',
            'Regif',
            'Stream',
            'Tester',
-           'UartXactor',
+           'UART',
            'Unpack',
            'Demux']

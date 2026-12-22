@@ -33,7 +33,7 @@
  *
  *****************************************************************************/
 
-module uart_xactor
+module umi_uart
   #(parameter BAUDRATE = 115200,           // uart baud rate
     parameter CLK_FREQ = 100*1000*1000,    // clk frequency (Hz)
     parameter DW = 256,                    // umi data width

@@ -3,7 +3,7 @@ from umi.sumi.umi_pack.umi_pack import Pack
 from umi.sumi.umi_unpack.umi_unpack import Unpack
 
 
-class Gpio(UMI):
+class GPIO(UMI):
     def __init__(self):
         super().__init__('umi_gpio',
                          files=['rtl/umi_gpio.v'],
@@ -11,5 +11,5 @@ class Gpio(UMI):
 
 
 if __name__ == "__main__":
-    d = Gpio()
+    d = GPIO()
     d.write_fileset(f"{d.name}.f", fileset="rtl")
