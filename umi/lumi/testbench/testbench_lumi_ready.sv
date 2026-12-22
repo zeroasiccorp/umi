@@ -72,14 +72,12 @@ module testbench(
     wire            umi_resp_in_valid;
     wire [CW-1:0]   umi_resp_in_cmd;
     wire [AW-1:0]   umi_resp_in_dstaddr;
-    wire [AW-1:0]   umi_resp_in_srcaddr;
     wire [DW-1:0]   umi_resp_in_data;
     wire            umi_resp_in_ready;
 
     wire            umi_resp_out_valid;
     wire [CW-1:0]   umi_resp_out_cmd;
     wire [AW-1:0]   umi_resp_out_dstaddr;
-    wire [AW-1:0]   umi_resp_out_srcaddr;
     wire [DW-1:0]   umi_resp_out_data;
     wire            umi_resp_out_ready;
 
@@ -143,7 +141,7 @@ module testbench(
         .valid      (umi_resp_in_valid),
         .cmd        (umi_resp_in_cmd[CW-1:0]),
         .dstaddr    (umi_resp_in_dstaddr[AW-1:0]),
-        .srcaddr    (umi_resp_in_srcaddr[AW-1:0]),
+        .srcaddr    (),
         .data       (umi_resp_in_data[DW-1:0]),
         .ready      (umi_resp_in_ready & initdone)
     );
@@ -157,7 +155,7 @@ module testbench(
         .valid      (umi_resp_out_valid & initdone),
         .cmd        (umi_resp_out_cmd[CW-1:0]),
         .dstaddr    (umi_resp_out_dstaddr[AW-1:0]),
-        .srcaddr    (umi_resp_out_srcaddr[AW-1:0]),
+        .srcaddr    ({AW{1'b0}}),
         .data       (umi_resp_out_data[DW-1:0]),
         .ready      (umi_resp_out_ready)
     );
@@ -200,7 +198,6 @@ module testbench(
         .umi_resp_in_valid          (umi_resp_in_valid & initdone),
         .umi_resp_in_cmd            (umi_resp_in_cmd[CW-1:0]),
         .umi_resp_in_dstaddr        (umi_resp_in_dstaddr[AW-1:0]),
-        .umi_resp_in_srcaddr        (umi_resp_in_srcaddr[AW-1:0]),
         .umi_resp_in_data           (umi_resp_in_data[DW-1:0]),
         .umi_resp_in_ready          (umi_resp_in_ready),
 
@@ -232,7 +229,6 @@ module testbench(
 
         .umi_resp_out_cmd       (umi_resp_out_cmd),
         .umi_resp_out_dstaddr   (umi_resp_out_dstaddr),
-        .umi_resp_out_srcaddr   (umi_resp_out_srcaddr),
         .umi_resp_out_data      (umi_resp_out_data),
         .umi_resp_out_valid     (umi_resp_out_valid),
         .umi_resp_out_ready     (umi_resp_out_ready & initdone),

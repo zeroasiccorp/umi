@@ -78,7 +78,6 @@ module umi_regif
     output reg          udev_resp_valid,
     output [CW-1:0]     udev_resp_cmd,
     output reg [AW-1:0] udev_resp_dstaddr,
-    output reg [AW-1:0] udev_resp_srcaddr,
     output [DW-1:0]     udev_resp_data,
     input               udev_resp_ready,
     // single-port register interface
@@ -188,7 +187,6 @@ module umi_regif
           rdata_r           <= (cmd_read & ~err_cur[1]) ? reg_rdata :
                                                           {DW{1'b0}};
           udev_resp_dstaddr <= udev_req_srcaddr;
-          udev_resp_srcaddr <= udev_req_dstaddr;
        end
 
    // all fields but opcode and error are those of the request

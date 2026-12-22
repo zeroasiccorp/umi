@@ -130,7 +130,6 @@ module fv_umi2apb #(
     wire          resp_valid;
     wire [CW-1:0] resp_cmd;
     wire [AW-1:0] resp_dstaddr;
-    wire [AW-1:0] resp_srcaddr;
     wire [DW-1:0] resp_data;
 
     wire            penable;
@@ -155,7 +154,6 @@ module fv_umi2apb #(
         .udev_resp_valid  (resp_valid),
         .udev_resp_cmd    (resp_cmd),
         .udev_resp_dstaddr(resp_dstaddr),
-        .udev_resp_srcaddr(resp_srcaddr),
         .udev_resp_data   (resp_data),
         .udev_resp_ready  (resp_ready),
         .apb_penable      (penable),
@@ -327,7 +325,7 @@ module fv_umi2apb #(
         .clk (clk), .nreset (nreset),
         .valid (obs_resp_valid), .ready (resp_ready),
         .cmd (obs_resp_cmd), .dstaddr (resp_dstaddr),
-        .srcaddr (resp_srcaddr), .data (resp_data)
+        .srcaddr ({AW{1'b0}}), .data (resp_data)
     );
 
     // ----------------------------------------------------------------

@@ -148,7 +148,6 @@ module fv_umi_ram #(
     wire [N-1:0]    resp_valid;
     wire [N*CW-1:0] resp_cmd;
     wire [N*AW-1:0] resp_dstaddr;
-    wire [N*AW-1:0] resp_srcaddr;
     wire [N*DW-1:0] resp_data;
 
     // the routing convention: port i steers its answer home by setting
@@ -195,7 +194,6 @@ module fv_umi_ram #(
         .udev_resp_valid   (resp_valid),
         .udev_resp_cmd     (resp_cmd),
         .udev_resp_dstaddr (resp_dstaddr),
-        .udev_resp_srcaddr (resp_srcaddr),
         .udev_resp_data    (resp_data),
         .udev_resp_ready   (resp_ready)
     );
@@ -247,7 +245,7 @@ module fv_umi_ram #(
                 .ready   (resp_ready[i]),
                 .cmd     (resp_cmd[i*CW +: CW]),
                 .dstaddr (resp_dstaddr[i*AW +: AW]),
-                .srcaddr (resp_srcaddr[i*AW +: AW]),
+                .srcaddr ({AW{1'b0}}),
                 .data    (resp_data[i*DW +: DW])
             );
 

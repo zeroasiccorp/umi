@@ -147,7 +147,7 @@ The table below documents all UMI message types. CMD[4:0] is the UMI opcode defi
 
 The destination address (DA) specifies the target address of a request or response message. For requests, the DA field is the full device address to access. For responses, the DA field returned is a copy of the requester SA field.  The SA field can be a full address (32/64 bits) or a partial routing address and a set of optional [UMI signal layer](#UMI-Signal-layer) controls needed to drive the interconnect network.
 
-Responses do not have the SA field.  At the SUMI level, while the SA bus is always present, its value is undefined in response packets.  Implementations must not depend on the value of the SA bus in response packets.
+Responses do not have the SA field. A SUMI response interface has no SA bus (see 4.3), and LUMI does not transmit an SA field in response packets (see 5.3).
 
 The table below shows the bit mapping for SA field.
 
@@ -404,7 +404,7 @@ The SUMI signaling layer defines a subset of TUMI information to be transmitted 
 |:--------:|--------------------|
 | CMD      | 32                 |
 | DA       | 32, 64             |
-| SA       | 32, 64             |
+| SA       | 32, 64 (requests)  |
 | DATA     | 64,128,256,512,1024|
 
 The following example illustrates a complete request-response transaction between a host and a device.
@@ -494,7 +494,7 @@ SUMI adheres to the following ready/valid handshake protocol:
 
 1. A transaction occurs on every rising clock edge in which READY and VALID are both asserted.
 2. Once VALID is asserted, it must not be de-asserted until a transaction completes.
-3. While VALID is asserted, the packet fields (CMD, DSTADDR, SRCADDR, DATA) must remain stable until the transaction completes.
+3. While VALID is asserted, the packet fields (CMD, DSTADDR, SRCADDR on requests, DATA) must remain stable until the transaction completes.
 4. READY, on the other hand, may be de-asserted before a transaction completes.
 5. The assertion of VALID must not depend on the assertion of READY.  In other words, it is not legal for the VALID assertion to wait for the READY assertion.
 6. However, it is legal for the READY assertion to be dependent on the VALID assertion (as long as this dependence is not combinational).
@@ -545,7 +545,6 @@ input           uhost_resp_valid;
 output          uhost_resp_ready;
 input [CW-1:0]  uhost_resp_cmd;
 input [AW-1:0]  uhost_resp_dstaddr;
-input [AW-1:0]  uhost_resp_srcaddr;
 input [DW-1:0]  uhost_resp_data;
 ```
 #### 4.3.1 Device Interface
@@ -562,13 +561,12 @@ output          udev_resp_valid;
 input           udev_resp_ready;
 output [CW-1:0] udev_resp_cmd;
 output [AW-1:0] udev_resp_dstaddr;
-output [AW-1:0] udev_resp_srcaddr;
 output [DW-1:0] udev_resp_data;
 ```
 
 ## 5. UMI Link Layer (LUMI)
 
-UMI link layer interface converts the parallel SUMI interface into packetized, framed interface. The packets over LUMI will be sent by sending cmd, dstaddr, srcaddr and data on the same lines.
+UMI link layer interface converts the parallel SUMI interface into packetized, framed interface. The packets over LUMI will be sent by sending cmd, dstaddr, srcaddr (requests only) and data on the same lines.
 
 ### 5.1 Signals
 
@@ -636,11 +634,19 @@ The LUMI standard requires the host to fully support UMI protocol.
 
 * [Universal Memory Interface (UMI)](https://github.com/zeroasiccorp/umi)
 
-LUMI packet format follows the UMI one and serializes the UMI cmd, dstaddr, srcaddr and data fields into one serial bit stream.
+LUMI packet format follows the UMI one and serializes the UMI cmd, dstaddr, srcaddr and data fields into one serial bit stream. Responses have no srcaddr (see 3.3.1), so in a response packet the data follows dstaddr.
+
+Request packet:
 
 | [511:0] | [63:0]  | [63:0]  | [31:0] |
 | ------- | ------- | ------- | ------ |
 | data    | srcaddr | dstaddr | cmd    |
+
+Response packet:
+
+| [511:0] | [63:0]  | [31:0] |
+| ------- | ------- | ------ |
+| data    | dstaddr | cmd    |
 
 LUMI packets are transmitted over the Tx/Rx pins with reduces interface size and are sent LSB first.
 The following example shows packet transmission over 64b interface:
@@ -657,7 +663,7 @@ The following example shows packet transmission over 64b interface:
 The following features are implemented in order to optimize the link efficiency:
 
 * Command (C), Address (A) and Source Address (S) fields will only be transmitted where they are meaningful, per UMI spec.
-  e.g. - data will not be sent on read commands
+  e.g. - data will not be sent on read commands, and S is never sent in a response
 
 * Data fields will only be sent up to the packet size, even if SUMI data width is 64B LUMI will only transmit the bytes up to the specific message length.
   The following example shows a 4 byte SUMI packet over LUMI:
@@ -702,7 +708,6 @@ After reset both sides of the link wake up in non-active state and can only acce
 UMI link layer can be transported over several physical layer options.
 The following options are supported and their mapping outlined below:
 
-* Zero ASIC Chip Link (CLINK) physical layer
 * Bunch of Wires (BoW)
 * Advanced Interface Bus (AIB)
 * Universal Chiplet Interconnect Express (UCIe)
@@ -913,11 +918,11 @@ The following examples are provided as reference for mapping LUMI over BoW, AIB 
 LUMI over BoW will use BoW physical layer only. BoW physical layer does not have any framing to the data and therefore requires sending LUMI valid signal over a data lane.
 The signal mapping is the following:
 
-| BoW signal   | CLINK signal   | Description                          |
+| BoW signal   | LUMI signal    | Description                          |
 | ------------ | -------------- | ------------------------------------ |
 | TX Data      | txdata + txvld | Data to transmit over BoW            |
 | RX Data      | rxdata + rxvld | Data received over BoW               |
-| Core clk     | clk[0]         | CLINK clock to be used as BoW clock  |
+| Core clk     | clk[0]         | LUMI clock used as the BoW clock     |
 
 Other, optional, signals like FEC and AUX will not be used by LUMI.
 
@@ -926,12 +931,12 @@ Other, optional, signals like FEC and AUX will not be used by LUMI.
 AIB uses a simple, no framing data structure. When transporting LUMI over AIB the LUMI interface will connect to the AIB MAC interface.
 The signal mapping for AIB MAC is the following:
 
-| AIB signal   | CLINK signal | Description                          |
+| AIB signal   | LUMI signal  | Description                          |
 | ------------ | ------------ | ------------------------------------ |
 | data_out     | txdata       | Data to transmit over AIB            |
 | data_in      | rxdata       | Data received over AIB               |
-| m_ns_fwd_clk | clk[0]       | CLINK clock to be used as AIB clock  |
-| m_fw_fwd_clk | ------       | CLINK does not use Rx clock          |
+| m_ns_fwd_clk | clk[0]       | LUMI clock used as the AIB clock     |
+| m_fw_fwd_clk | ------       | LUMI does not use the Rx clock       |
 | ns_mac_rdy   | txctrl[0]    | Valid signal for TX data             |
 | fs_mac_rdy   | rxctrl[0]    | Valid signal for RX data             |
 
@@ -942,19 +947,19 @@ Other optional AIB Plus signals are not required for LUMI-AIB connection and wil
 LUMI over UCIe will use UCIe Raw Die-to-Die interface (RDI).
 The signal mapping for RDI is the following:
 
-| UCIe signal    | CLINK signal | Description                          |
+| UCIe signal    | LUMI signal  | Description                          |
 | -------------- | ------------ | ------------------------------------ |
 | lclk           | clk[0]       | clock                                |
 | lp_irdy        | txctrl[0]    | data ready signal - same as valid    |
 | lp_valid       | txctrl[0]    | data valid indication                |
 | lp_data        | txdata       | data to be transmitted               |
 | lp_retimer_crd | ------       | Not used (for retimer only)          |
-| pl_trdy        | ------       | Not used (FC handled at CLINK level) |
+| pl_trdy        | ------       | Not used (FC handled by LUMI)        |
 | pl_valid       | rxctrl[0]    | data valid from phy                  |
 | pl_data        | rxdata       | data from phy                        |
 | pl_retimer_crd | ------       | Not used (for retimer only)          |
 
-UCIe also requires implementing other phy control logic to maintain the link. The following signals will be handled by the UCIe<->CLINK bridge and not exposed to the CLINK. They should handled and set before the link is declaered active.
+UCIe also requires implementing other phy control logic to maintain the link. The following signals will be handled by the UCIe<->LUMI bridge and not exposed to LUMI. They should handled and set before the link is declaered active.
 
 - lp_state_req
 - lp_linkerror

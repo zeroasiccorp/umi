@@ -219,7 +219,6 @@ module umi_txn_checker #(
     input wire          resp_ready,
     input wire [CW-1:0] resp_cmd,
     input wire [AW-1:0] resp_dstaddr,
-    input wire [AW-1:0] resp_srcaddr,
     input wire [DW-1:0] resp_data,
     // ---- formal observation outputs (tracker / framing shadow state) ----
     // These expose the internal shadow registers so a formal HARNESS can
@@ -252,9 +251,8 @@ module umi_txn_checker #(
     localparam [1:0] UMI_ERR_NETERR = 2'd3;
 
     // request DATA and request DSTADDR (the target of the request, not
-    // needed to judge a response) are not L2 obligations; response
-    // SRCADDR is undefined (README 3.3.1) -- observe, but never convict
-    wire unused_ok = &{1'b1, req_data, req_dstaddr, resp_srcaddr};
+    // needed to judge a response) are not L2 obligations
+    wire unused_ok = &{1'b1, req_data, req_dstaddr};
 
     // #################################################################
     // # Field decode (umi_messages.vh bit positions) -- portable

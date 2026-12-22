@@ -32,7 +32,7 @@
  *   atomics with 2^SIZE > DW/8, CAS with SIZE = 0. Random request valid and udev_resp_ready. A read is held on
  *   the port until its last access, so the model predicts a request when
  *   it first appears.
- * - Checked: every response packet (cmd, dstaddr, srcaddr, data) against
+ * - Checked: every response packet (cmd, dstaddr, data) against
  *   the split predicted by README 4.1.1 (one RESP_RD per bus word of a
  *   read, LEN per packet, DA advanced, EOM only on the last), in order;
  *   a response held while not taken; every device access inside one bus
@@ -86,7 +86,6 @@ module tb_umi_endpoint;
    wire             udev_resp_valid;
    wire [CW-1:0]    udev_resp_cmd;
    wire [AW-1:0]    udev_resp_dstaddr;
-   wire [AW-1:0]    udev_resp_srcaddr;
    wire [DW-1:0]    udev_resp_data;
    wire [AW-1:0]    loc_addr;
    wire             loc_write;
@@ -105,7 +104,6 @@ module tb_umi_endpoint;
    // expected response packets, in order (circular)
    reg [CW-1:0]     exp_cmd  [0:QN-1];
    reg [AW-1:0]     exp_dst  [0:QN-1];
-   reg [AW-1:0]     exp_src  [0:QN-1];
    reg [DW-1:0]     exp_data [0:QN-1];
 
    integer          qw;
@@ -174,7 +172,6 @@ module tb_umi_endpoint;
                 .udev_resp_valid   (udev_resp_valid),
                 .udev_resp_cmd     (udev_resp_cmd),
                 .udev_resp_dstaddr (udev_resp_dstaddr),
-                .udev_resp_srcaddr (udev_resp_srcaddr),
                 .udev_resp_data    (udev_resp_data),
                 .udev_resp_ready   (udev_resp_ready),
                 .loc_addr          (loc_addr),
@@ -254,16 +251,14 @@ module tb_umi_endpoint;
             begin
                if ((udev_resp_cmd !== exp_cmd[qr % QN]) ||
                    (udev_resp_data !== exp_data[qr % QN]) ||
-                   (udev_resp_dstaddr !== exp_dst[qr % QN]) ||
-                   (udev_resp_srcaddr !== exp_src[qr % QN]))
+                   (udev_resp_dstaddr !== exp_dst[qr % QN]))
                  begin
                     errs = errs + 1;
                     $display("ERROR: response %0d cmd %h/%h data %h/%h",
                              qr, udev_resp_cmd, exp_cmd[qr % QN],
                              udev_resp_data, exp_data[qr % QN]);
-                    $display("       dstaddr %h/%h srcaddr %h/%h",
-                             udev_resp_dstaddr, exp_dst[qr % QN],
-                             udev_resp_srcaddr, exp_src[qr % QN]);
+                    $display("       dstaddr %h/%h",
+                             udev_resp_dstaddr, exp_dst[qr % QN]);
                  end
                qr = qr + 1;
             end
@@ -275,12 +270,10 @@ module tb_umi_endpoint;
    //######################################
 
    // queue one expected response packet
-   task expect(input [CW-1:0] c, input [AW-1:0] d, input [AW-1:0] s,
-               input [DW-1:0] x);
+   task expect(input [CW-1:0] c, input [AW-1:0] d, input [DW-1:0] x);
       begin
          exp_cmd[qw % QN]  = c;
          exp_dst[qw % QN]  = d;
-         exp_src[qw % QN]  = s;
          exp_data[qw % QN] = x;
          qw = qw + 1;
       end
@@ -314,8 +307,7 @@ module tb_umi_endpoint;
                     m_cmd = udev_req_cmd;
                     m_cmd[4:0]   = UMI_RESP_READ;
                     m_cmd[26:25] = 2'b10;
-                    expect(m_cmd, udev_req_srcaddr, udev_req_dstaddr,
-                           {DW{1'b0}});
+                    expect(m_cmd, udev_req_srcaddr, {DW{1'b0}});
                  end
                else
                  begin
@@ -336,8 +328,7 @@ module tb_umi_endpoint;
                          m_cmd[22]    = udev_req_cmd[22] &
                                         (m_off + m_n == m_bytes);
                          m_cmd[26:25] = 2'b00;
-                         expect(m_cmd, udev_req_srcaddr + m_off,
-                                udev_req_dstaddr + m_off, m_data);
+                         expect(m_cmd, udev_req_srcaddr + m_off, m_data);
                          m_off = m_off + m_n;
                       end
                  end
@@ -353,8 +344,7 @@ module tb_umi_endpoint;
                     m_cmd = udev_req_cmd;
                     m_cmd[4:0]   = UMI_RESP_WRITE;
                     m_cmd[26:25] = m_bad ? 2'b10 : 2'b00;
-                    expect(m_cmd, udev_req_srcaddr, udev_req_dstaddr,
-                           {DW{1'b0}});
+                    expect(m_cmd, udev_req_srcaddr, {DW{1'b0}});
                  end
             end
           else if ((m_op == UMI_REQ_ATOMIC) && m_bad)
@@ -363,7 +353,7 @@ module tb_umi_endpoint;
                m_cmd = udev_req_cmd;
                m_cmd[4:0]   = UMI_RESP_READ;
                m_cmd[26:25] = 2'b10;
-               expect(m_cmd, udev_req_srcaddr, udev_req_dstaddr, {DW{1'b0}});
+               expect(m_cmd, udev_req_srcaddr, {DW{1'b0}});
             end
           else if (m_op == UMI_REQ_ATOMIC)
             begin
@@ -382,7 +372,7 @@ module tb_umi_endpoint;
                m_cmd[4:0]   = UMI_RESP_READ;
                m_cmd[15:8]  = 8'h00;
                m_cmd[26:25] = 2'b00;
-               expect(m_cmd, udev_req_srcaddr, udev_req_dstaddr, m_data);
+               expect(m_cmd, udev_req_srcaddr, m_data);
             end
          end
         // the next request on the port is a new one

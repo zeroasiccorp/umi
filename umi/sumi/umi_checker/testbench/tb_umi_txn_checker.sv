@@ -68,7 +68,6 @@ module tb_umi_txn_checker;
     reg           resp_ready = 1'b0;
     reg [CW-1:0]  resp_cmd = '0;
     reg [AW-1:0]  resp_dstaddr = '0;
-    reg [AW-1:0]  resp_srcaddr = '0;
     reg [DW-1:0]  resp_data = '0;
 
     reg inject = 1'b0;
@@ -96,7 +95,6 @@ module tb_umi_txn_checker;
         .resp_ready   (resp_ready),
         .resp_cmd     (resp_cmd),
         .resp_dstaddr (resp_dstaddr),
-        .resp_srcaddr (resp_srcaddr),
         .resp_data    (resp_data),
         // shadow-state observation ports; the three the verdict
         // reconstruction below needs are brought out, the rest are left
@@ -143,7 +141,6 @@ module tb_umi_txn_checker;
     // address verdict to match the tb's expectation for this beat
     task drive_resp(input [CW-1:0] t_cmd,
                     input [AW-1:0] t_da,
-                    input [AW-1:0] t_sa,
                     input [DW-1:0] t_data,
                     input          t_legal);
         reg [AW-1:0] ref_da;
@@ -155,7 +152,6 @@ module tb_umi_txn_checker;
             resp_ready   = 1'b1;
             resp_cmd     = t_cmd;
             resp_dstaddr = t_da;
-            resp_srcaddr = t_sa;
             resp_data    = t_data;
             req_valid    = 1'b0;
             req_ready    = 1'b0;
@@ -197,7 +193,6 @@ module tb_umi_txn_checker;
         // yet closed), DA = request SA = 0x1000.
         drive_resp(32'h0000_0062,
                    64'h0000_0000_0000_1000,
-                   64'hFFFF_FFFF_FFFF_FFFF,   // response SA undefined (waived)
                    64'h0123_4567_89AB_CDEF, 1'b1);
 
         // RESP_RD beat 2 (CONTINUATION, closes): SIZE=3 LEN=0 (8 B),
@@ -205,7 +200,6 @@ module tb_umi_txn_checker;
         // +inject corrupts this DA, breaking the continuation address.
         drive_resp(32'h0040_0062,
                    inject ? 64'hDEAD_BEEF_0000_0000 : 64'h0000_0000_0000_1008,
-                   64'hFFFF_FFFF_FFFF_FFFF,
                    64'hFEDC_BA98_7654_3210,
                    inject ? 1'b0 : 1'b1);
 

@@ -42,7 +42,6 @@
  *   a_ep_da           the response goes back to the requester: response
  *                     DSTADDR is the SRCADDR of the request that caused
  *                     it (README 3.3.1)
- *   a_ep_sa           and its SRCADDR is that request's DSTADDR
  *   a_ep_outstanding  (unbounded) the answers owed are exactly what
  *                     VALID advertises. This is also what enforces
  *                     README 3.4.4: a posted write is not a question,
@@ -142,7 +141,6 @@ module fv_umi_endpoint #(
     wire          resp_valid;
     wire [CW-1:0] resp_cmd;
     wire [AW-1:0] resp_dstaddr;
-    wire [AW-1:0] resp_srcaddr;
     wire [DW-1:0] resp_data;
     wire [AW-1:0] loc_addr;
     wire          loc_write;
@@ -198,7 +196,6 @@ module fv_umi_endpoint #(
         .udev_resp_valid  (resp_valid),
         .udev_resp_cmd    (resp_cmd),
         .udev_resp_dstaddr(resp_dstaddr),
-        .udev_resp_srcaddr(resp_srcaddr),
         .udev_resp_data   (resp_data),
         .udev_resp_ready  (resp_ready),
         .loc_addr         (loc_addr),
@@ -223,7 +220,7 @@ module fv_umi_endpoint #(
     // Two separate observation paths, so a fault can reach only the law
     // it is aimed at. obs_valid is what the handshake checker sees;
     // acct_valid is what the accounting and the field laws see. Sharing
-    // one wire made the VALID fault convict a_ep_sa -- the dropped
+    // one wire made the VALID fault convict a field law -- the dropped
     // beats put the answer counter out of step, so the tracked answer
     // pointed at the wrong response long before rule 2 was reached.
 `ifdef FV_FAULT_VALID
@@ -291,7 +288,7 @@ module fv_umi_endpoint #(
         .ready   (resp_ready),
         .cmd     (obs_cmd),
         .dstaddr (obs_dstaddr),
-        .srcaddr (resp_srcaddr),
+        .srcaddr ({AW{1'b0}}),
         .data    (resp_data)
     );
 
@@ -325,7 +322,6 @@ module fv_umi_endpoint #(
     reg          exp_read;
     reg          exp_write;
     reg [AW-1:0] exp_da;
-    reg [AW-1:0] exp_sa;
     reg          exp_exw;
     reg          exp_wrote;
     always @(posedge clk)
@@ -337,7 +333,6 @@ module fv_umi_endpoint #(
             exp_read  <= cmd_read | cmd_atomic;
             exp_write <= cmd_write;
             exp_da    <= req_srcaddr;   // back to the requester
-            exp_sa    <= req_dstaddr;
         end
 
     // the answer now being offered carries number `answered`
@@ -367,7 +362,6 @@ module fv_umi_endpoint #(
                 a_ep_ex_gate : assert ((obs_cmd[26:25] == 2'b01) == exp_wrote);
             if (acct_valid & tracked) begin
                 a_ep_da : assert (obs_dstaddr == exp_da);
-                a_ep_sa : assert (resp_srcaddr == exp_sa);
             end
         end
 

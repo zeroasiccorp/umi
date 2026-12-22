@@ -58,7 +58,6 @@ module testbench (
    wire [DW-1:0]        udev_resp_data;
    wire [AW-1:0]        udev_resp_dstaddr;
    wire                 udev_resp_ready;
-   wire [AW-1:0]        udev_resp_srcaddr;
    wire                 udev_resp_valid;
    // End of automatics
    reg                  nreset;
@@ -89,7 +88,6 @@ module testbench (
    wire [CW-1:0]        host_resp_cmd;
    wire [DW-1:0]        host_resp_data;
    wire [AW-1:0]        host_resp_dstaddr;
-   wire [AW-1:0]        host_resp_srcaddr;
    wire                 host_resp_valid;
 
    ///////////////////////////////////////////
@@ -150,14 +148,14 @@ module testbench (
              .clk(clk),
              .reset(~nreset),
              .data(host_resp_data[255:0]),
-             .srcaddr(host_resp_srcaddr),
+             .srcaddr({AW{1'b0}}),
              .dstaddr(host_resp_dstaddr),
              .cmd(host_resp_cmd),
              .ready(host_resp_ready),
              .valid(host_resp_valid)
              );
 
-   // No clink so driving all clock from the tb
+   // No phy, so the tb drives all clocks
    wire rxclk = clk;
    wire txclk = clk;
    wire phy_clk = clk;
@@ -236,7 +234,6 @@ module testbench (
                .udev_resp_valid (host_resp_valid),       // Templated
                .udev_resp_cmd   (host_resp_cmd[CW-1:0]), // Templated
                .udev_resp_dstaddr(host_resp_dstaddr[AW-1:0]), // Templated
-               .udev_resp_srcaddr(host_resp_srcaddr[AW-1:0]), // Templated
                .udev_resp_data  (host_resp_data[DW-1:0]), // Templated
                .sb_in_ready     (host_sb_req_ready),     // Templated
                .sb_out_valid    (host_sb_resp_valid),    // Templated
@@ -259,7 +256,6 @@ module testbench (
                .uhost_resp_valid('0),                    // Templated
                .uhost_resp_cmd  ('0),                    // Templated
                .uhost_resp_dstaddr('0),                  // Templated
-               .uhost_resp_srcaddr('0),                  // Templated
                .uhost_resp_data ('0),                    // Templated
                .udev_req_valid  (host_req_valid),        // Templated
                .udev_req_cmd    (host_req_cmd[CW-1:0]),  // Templated
@@ -332,7 +328,6 @@ module testbench (
               .udev_resp_valid  (),                      // Templated
               .udev_resp_cmd    (),                      // Templated
               .udev_resp_dstaddr(),                      // Templated
-              .udev_resp_srcaddr(),                      // Templated
               .udev_resp_data   (),                      // Templated
               .sb_in_ready      (),                      // Templated
               .sb_out_valid     (),                      // Templated
@@ -355,7 +350,6 @@ module testbench (
               .uhost_resp_valid (udev_resp_valid),       // Templated
               .uhost_resp_cmd   (udev_resp_cmd[CW-1:0]), // Templated
               .uhost_resp_dstaddr(udev_resp_dstaddr[AW-1:0]), // Templated
-              .uhost_resp_srcaddr(udev_resp_srcaddr[AW-1:0]), // Templated
               .uhost_resp_data  (udev_resp_data[DW-1:0]), // Templated
               .udev_req_valid   ('h0),                   // Templated
               .udev_req_cmd     ('h0),                   // Templated
@@ -402,7 +396,6 @@ module testbench (
                    .udev_resp_valid     (udev_resp_valid),
                    .udev_resp_cmd       (udev_resp_cmd[CW-1:0]),
                    .udev_resp_dstaddr   (udev_resp_dstaddr[AW-1:0]),
-                   .udev_resp_srcaddr   (udev_resp_srcaddr[AW-1:0]),
                    .udev_resp_data      (udev_resp_data[DW-1:0]),
                    // Inputs
                    .clk                 (clk),

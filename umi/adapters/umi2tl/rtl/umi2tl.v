@@ -56,7 +56,7 @@ module umi2tl #(
     input  wire [ODW-1:0]   tl_d_data,
     input  wire             tl_d_corrupt,
 
-    // Device port (per clink)
+    // Device port
     input  wire             udev_req_valid,
     input  wire [CW-1:0]    udev_req_cmd,
     input  wire [AW-1:0]    udev_req_dstaddr,
@@ -67,7 +67,6 @@ module umi2tl #(
     output wire             udev_resp_valid,
     output wire [CW-1:0]    udev_resp_cmd,
     output wire [AW-1:0]    udev_resp_dstaddr,
-    output wire [AW-1:0]    udev_resp_srcaddr,
     output wire [IDW-1:0]   udev_resp_data,
     input  wire             udev_resp_ready
 );
@@ -345,7 +344,6 @@ module umi2tl #(
 
     // Save metadata to use with response
     reg  [CW-1:0]           fifoflex_out_req_cmd_r;
-    reg  [AW-1:0]           fifoflex_out_req_dstaddr_r;
     reg  [AW-1:0]           fifoflex_out_req_srcaddr_r;
     reg  [2:0]              masked_shift_r;
     reg                     req_deverr_r;
@@ -358,7 +356,6 @@ module umi2tl #(
     always @(posedge clk or negedge nreset) begin
         if (~nreset) begin
             fifoflex_out_req_cmd_r     <= 'b0;
-            fifoflex_out_req_dstaddr_r <= 'b0;
             fifoflex_out_req_srcaddr_r <= 'b0;
             masked_shift_r             <= 'b0;
             req_deverr_r               <= 1'b0;
@@ -366,7 +363,6 @@ module umi2tl #(
         else begin
             if (fifoflex_out_req_ready & fifoflex_out_req_valid) begin
                 fifoflex_out_req_cmd_r     <= fifoflex_out_req_cmd;
-                fifoflex_out_req_dstaddr_r <= fifoflex_out_req_dstaddr;
                 fifoflex_out_req_srcaddr_r <= fifoflex_out_req_srcaddr;
                 masked_shift_r             <= masked_shift;
                 req_deverr_r               <= req_deverr;
@@ -424,12 +420,10 @@ module umi2tl #(
     reg             udev_resp_valid_r;
     reg  [4:0]      udev_resp_cmd_opcode_r;
     reg  [AW-1:0]   udev_resp_dstaddr_r;
-    reg  [AW-1:0]   udev_resp_srcaddr_r;
     reg  [IDW-1:0]  udev_resp_data_r;
 
     assign udev_resp_valid = udev_resp_valid_r;
     assign udev_resp_dstaddr = udev_resp_dstaddr_r;
-    assign udev_resp_srcaddr = udev_resp_srcaddr_r;
     assign udev_resp_data = udev_resp_data_r;
 
     umi_unpack #(
@@ -500,11 +494,9 @@ module umi2tl #(
     always @(posedge clk or negedge nreset) begin
         if (~nreset) begin
             udev_resp_dstaddr_r <= 'b0;
-            udev_resp_srcaddr_r <= 'b0;
         end
         else if (resp_load) begin
                 udev_resp_dstaddr_r <= fifoflex_out_req_srcaddr_r;
-                udev_resp_srcaddr_r <= fifoflex_out_req_dstaddr_r;
         end
     end
 

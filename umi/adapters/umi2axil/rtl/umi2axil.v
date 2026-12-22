@@ -42,7 +42,6 @@ module umi2axil #(
     output              udev_resp_valid,
     output [CW-1:0]     udev_resp_cmd,
     output [AW-1:0]     udev_resp_dstaddr,
-    output [AW-1:0]     udev_resp_srcaddr,
     output [DW-1:0]     udev_resp_data,
     input               udev_resp_ready,
 
@@ -197,7 +196,7 @@ module umi2axil #(
             ff_out_req_cmd_r            <= ff_out_req_cmd;
             ff_out_req_dstaddr_r        <= ff_out_req_dstaddr;
             ff_out_req_srcaddr_r        <= ff_out_req_srcaddr;
-            ff_out_req_data_shifted_r   <= ff_out_req_data << (req_data_shift << 3);
+            ff_out_req_data_shifted_r   <= ff_out_req_data << {req_data_shift, 3'b000};
             ff_out_req_data_strb_r      <= ff_out_req_data_strb_unshifted << req_data_shift;
             req_data_shift_r            <= req_data_shift;
         end
@@ -346,8 +345,7 @@ module umi2axil #(
     );
 
     assign udev_resp_dstaddr = ff_out_req_srcaddr_r;
-    assign udev_resp_srcaddr = ff_out_req_dstaddr_r;
-    assign udev_resp_data = axi_rdata >> (req_data_shift_r << 3);
+    assign udev_resp_data = axi_rdata >> {req_data_shift_r, 3'b000};
     assign udev_resp_valid = (ff_out_req_cmd_opcode_r == UMI_REQ_WRITE) ?
                              axi_bvalid : axi_rvalid;
 

@@ -50,7 +50,6 @@ module lumi_regs
     output          udev_resp_valid,
     output [CW-1:0] udev_resp_cmd,
     output [AW-1:0] udev_resp_dstaddr,
-    output [AW-1:0] udev_resp_srcaddr,
     output [RW-1:0] udev_resp_data,
     input           udev_resp_ready,
     // phy control signals
@@ -146,7 +145,6 @@ module lumi_regs
 
    //###############################################
    // Link Control Register - placeholder for now
-   // Previous content moved to ebrick regs
    //###############################################
    always @ (posedge clk or negedge nreset)
      if(!nreset)
@@ -269,7 +267,6 @@ module lumi_regs
               .udev_resp_valid  (udev_resp_valid),
               .udev_resp_cmd    (udev_resp_cmd[CW-1:0]),
               .udev_resp_dstaddr(udev_resp_dstaddr[AW-1:0]),
-              .udev_resp_srcaddr(udev_resp_srcaddr[AW-1:0]),
               .udev_resp_data   (udev_resp_data[RW-1:0]), // Templated
               .reg_write        (reg_write),
               .reg_read         (reg_read),

@@ -53,7 +53,6 @@ module lumi
     input            uhost_resp_valid,
     input [CW-1:0]   uhost_resp_cmd,
     input [AW-1:0]   uhost_resp_dstaddr,
-    input [AW-1:0]   uhost_resp_srcaddr,
     input [DW-1:0]   uhost_resp_data,
     output           uhost_resp_ready,
     // UMI device port
@@ -66,7 +65,6 @@ module lumi
     output           udev_resp_valid,
     output [CW-1:0]  udev_resp_cmd,
     output [AW-1:0]  udev_resp_dstaddr,
-    output [AW-1:0]  udev_resp_srcaddr,
     output [DW-1:0]  udev_resp_data,
     input            udev_resp_ready,
     // LinkHost sideband interface - register access
@@ -135,16 +133,16 @@ module lumi
    wire                 cb2regs_ready;
    wire [AW-1:0]        cb2regs_srcaddr;
    wire                 cb2regs_valid;
+   wire [31:0]          csr_req_txcrdt_active_cycles;
+   wire [31:0]          csr_req_txcrdt_stall_cycles;
+   wire [31:0]          csr_resp_txcrdt_active_cycles;
+   wire [31:0]          csr_resp_txcrdt_stall_cycles;
    wire [15:0]          csr_rxcrdt_req_init;
    wire [15:0]          csr_rxcrdt_resp_init;
    wire                 csr_rxen;
    wire [7:0]           csr_rxiowidth;
    wire                 csr_txcrdt_en;
    wire [15:0]          csr_txcrdt_intrvl;
-   wire [31:0]          csr_req_txcrdt_stall_cycles;
-   wire [31:0]          csr_resp_txcrdt_stall_cycles;
-   wire [31:0]          csr_req_txcrdt_active_cycles;
-   wire [31:0]          csr_resp_txcrdt_active_cycles;
    wire                 csr_txen;
    wire [7:0]           csr_txiowidth;
    wire [CW-1:0]        fifo2cb_cmd;
@@ -160,7 +158,6 @@ module lumi
    wire [RW-1:0]        regs2cb_data;
    wire [AW-1:0]        regs2cb_dstaddr;
    wire                 regs2cb_ready;
-   wire [AW-1:0]        regs2cb_srcaddr;
    wire                 regs2cb_valid;
    wire [1:0]           rmt_crdt_init;
    wire [15:0]          rmt_crdt_req;
@@ -168,7 +165,7 @@ module lumi
    // End of automatics
 
    //##########################
-   // Central CLINK controller
+   // Central LUMI controller
    //##########################
 
    /*lumi_regs  AUTO_TEMPLATE (
@@ -197,7 +194,6 @@ module lumi
              .udev_resp_valid               (regs2cb_valid),         // Templated
              .udev_resp_cmd                 (regs2cb_cmd[CW-1:0]),   // Templated
              .udev_resp_dstaddr             (regs2cb_dstaddr[AW-1:0]), // Templated
-             .udev_resp_srcaddr             (regs2cb_srcaddr[AW-1:0]), // Templated
              .udev_resp_data                (regs2cb_data[RW-1:0]),  // Templated
              .host_linkactive               (host_linkactive),
              .csr_arbmode                   (),                      // Templated
@@ -222,17 +218,17 @@ module lumi
              .udev_resp_ready               (regs2cb_ready),         // Templated
              .phy_linkactive                (phy_linkactive),
              .phy_iow                       (phy_iow[7:0]),
-             .csr_req_txcrdt_stall_cycles   (csr_req_txcrdt_stall_cycles),
-             .csr_resp_txcrdt_stall_cycles  (csr_resp_txcrdt_stall_cycles),
-             .csr_req_txcrdt_active_cycles  (csr_req_txcrdt_active_cycles),
-             .csr_resp_txcrdt_active_cycles (csr_resp_txcrdt_active_cycles));
+             .csr_req_txcrdt_stall_cycles(csr_req_txcrdt_stall_cycles[31:0]),
+             .csr_resp_txcrdt_stall_cycles(csr_resp_txcrdt_stall_cycles[31:0]),
+             .csr_req_txcrdt_active_cycles(csr_req_txcrdt_active_cycles[31:0]),
+             .csr_resp_txcrdt_active_cycles(csr_resp_txcrdt_active_cycles[31:0]));
 
    //###########################
    // Register Crossbar
    //###########################
 
    // synchronization fifo
-   // The clink/phy works on a different clock so need a fifo
+   // The phy works on a different clock so need a fifo
    /* umi_fifoflex AUTO_TEMPLATE(
     .umi_in_clk     (phy_clk),
     .umi_in_nreset  (phy_nreset),
@@ -327,6 +323,7 @@ module lumi
 
    /*lumi_crossbar  AUTO_TEMPLATE (
     .regs_out_\(.*\)    (cb2regs_\1[]),
+    .regs_in_srcaddr    ({AW{1'b0}}),
     .regs_in_\(.*\)     (regs2cb_\1[]),
     .core_out_\(.*\)    (sb_out_\1[]),
     .core_in_\(.*\)     (sb_in_\1[]),
@@ -381,7 +378,7 @@ module lumi
                  .regs_in_valid         (regs2cb_valid),         // Templated
                  .regs_in_cmd           (regs2cb_cmd[CW-1:0]),   // Templated
                  .regs_in_dstaddr       (regs2cb_dstaddr[AW-1:0]), // Templated
-                 .regs_in_srcaddr       (regs2cb_srcaddr[AW-1:0]), // Templated
+                 .regs_in_srcaddr       ({AW{1'b0}}),            // Templated
                  .regs_in_data          (regs2cb_data[RW-1:0]),  // Templated
                  .regs_out_ready        (cb2regs_ready));        // Templated
 
@@ -414,7 +411,6 @@ module lumi
            // Outputs
            .umi_resp_out_cmd    (udev_resp_cmd[CW-1:0]), // Templated
            .umi_resp_out_dstaddr(udev_resp_dstaddr[AW-1:0]), // Templated
-           .umi_resp_out_srcaddr(udev_resp_srcaddr[AW-1:0]), // Templated
            .umi_resp_out_data   (udev_resp_data[DW-1:0]), // Templated
            .umi_resp_out_valid  (udev_resp_valid),       // Templated
            .umi_req_out_cmd     (uhost_req_cmd[CW-1:0]), // Templated
@@ -451,6 +447,8 @@ module lumi
 
    /*lumi_tx  AUTO_TEMPLATE (
     .csr_tx\(.*\)        (csr_tx\1),
+    .csr_req_crdt_\(.*\) (csr_req_txcrdt_\1[]),
+    .csr_resp_crdt_\(.*\) (csr_resp_txcrdt_\1[]),
     .csr_\(.*\)          (csr_@"(substring vl-cell-name 5 7)"\1[]),
     .io\(.*\)            (@"(substring vl-cell-name 5 7)"\1[]),
     .umi_resp_in_\(.*\)  (uhost_resp_\1[]),
@@ -469,10 +467,10 @@ module lumi
            .umi_resp_in_ready           (uhost_resp_ready),      // Templated
            .phy_txdata                  (phy_txdata[IOW-1:0]),
            .phy_txvld                   (phy_txvld),
-           .csr_req_crdt_stall_cycles   (csr_req_txcrdt_stall_cycles), // Templated
-           .csr_resp_crdt_stall_cycles  (csr_resp_txcrdt_stall_cycles), // Templated
-           .csr_req_crdt_active_cycles  (csr_req_txcrdt_active_cycles), // Templated
-           .csr_resp_crdt_active_cycles (csr_resp_txcrdt_active_cycles), // Templated
+           .csr_req_crdt_stall_cycles(csr_req_txcrdt_stall_cycles[31:0]), // Templated
+           .csr_resp_crdt_stall_cycles(csr_resp_txcrdt_stall_cycles[31:0]), // Templated
+           .csr_req_crdt_active_cycles(csr_req_txcrdt_active_cycles[31:0]), // Templated
+           .csr_resp_crdt_active_cycles(csr_resp_txcrdt_active_cycles[31:0]), // Templated
            // Inputs
            .clk                         (clk),
            .nreset                      (nreset),
@@ -489,7 +487,6 @@ module lumi
            .umi_resp_in_valid           (uhost_resp_valid),      // Templated
            .umi_resp_in_cmd             (uhost_resp_cmd[CW-1:0]), // Templated
            .umi_resp_in_dstaddr         (uhost_resp_dstaddr[AW-1:0]), // Templated
-           .umi_resp_in_srcaddr         (uhost_resp_srcaddr[AW-1:0]), // Templated
            .umi_resp_in_data            (uhost_resp_data[DW-1:0]), // Templated
            .ioclk                       (txclk),                 // Templated
            .ionreset                    (txnreset),              // Templated
@@ -501,7 +498,7 @@ module lumi
            .loc_crdt_init               (loc_crdt_init[1:0]),
            .rmt_crdt_init               (rmt_crdt_init[1:0]));
 
-endmodule // clink
+endmodule // lumi
 // Local Variables:
 // verilog-library-directories:("." "../../umi/rtl" )
 // End:

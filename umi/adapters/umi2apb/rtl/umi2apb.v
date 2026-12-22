@@ -75,7 +75,6 @@ module umi2apb #(parameter AW = 64,        // UMI address width
     output reg        udev_resp_valid,
     output [CW-1:0]   udev_resp_cmd,
     output [AW-1:0]   udev_resp_dstaddr,
-    output [AW-1:0]   udev_resp_srcaddr,
     output [DW-1:0]   udev_resp_data,
     input             udev_resp_ready,
     // APB interface
@@ -268,7 +267,6 @@ module umi2apb #(parameter AW = 64,        // UMI address width
   assign udev_resp_cmd[UMI_HOSTID_MSB:UMI_HOSTID_LSB] = udev_req_cmd_r[UMI_HOSTID_MSB:UMI_HOSTID_LSB];
 
   assign udev_resp_dstaddr[AW-1:0] = udev_req_srcaddr_r[AW-1:0];
-  assign udev_resp_srcaddr[AW-1:0] = udev_req_dstaddr_r[AW-1:0];
   assign udev_resp_data[DW-1:0]    = rdata_r[DW-1:0];
 
 endmodule

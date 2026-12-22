@@ -75,8 +75,8 @@
  * exclusion, because at accept time the route is still exact.
  *
  * OPERATING CONDITION on a_xb_conserve: every input requests at most one
- * output in that cycle (in_unicast, the shape umi_switch's address
- * decode produces). It is an antecedent of the one assertion that needs
+ * output in that cycle (in_unicast, the shape an address decode
+ * produces). It is an antecedent of the one assertion that needs
  * it, not a global assumption, so nothing else in this file is weakened
  * and the excluded traffic stays reachable for the covers.
  *

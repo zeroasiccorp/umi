@@ -46,24 +46,24 @@ module umi_ram
     output [N-1:0]      udev_resp_valid,
     output [N*CW-1:0]   udev_resp_cmd,
     output [N*AW-1:0]   udev_resp_dstaddr,
-    output [N*AW-1:0]   udev_resp_srcaddr,
     output [N*DW-1:0]   udev_resp_data,
     input  [N-1:0]      udev_resp_ready
     );
 
    /*AUTOREG*/
 
+   // umi_memagent (connected by hand below)
+   wire                 umi_out_ready;
+   wire                 mem_resp_valid;
+   wire [CW-1:0]        mem_resp_cmd;
+   wire [AW-1:0]        mem_resp_dstaddr;
+   wire [DW-1:0]        mem_resp_data;
+
    /*AUTOWIRE*/
    // Beginning of automatic wires (for undeclared instantiated-module outputs)
-   wire [CW-1:0]        mem_resp_cmd;
-   wire [DW-1:0]        mem_resp_data;
-   wire [AW-1:0]        mem_resp_dstaddr;
-   wire [AW-1:0]        mem_resp_srcaddr;
-   wire                 mem_resp_valid;
    wire [CW-1:0]        umi_out_cmd;
    wire [DW-1:0]        umi_out_data;
    wire [AW-1:0]        umi_out_dstaddr;
-   wire                 umi_out_ready;
    wire [AW-1:0]        umi_out_srcaddr;
    wire                 umi_out_valid;
    // End of automatics
@@ -94,8 +94,8 @@ module umi_ram
            // Inputs
            .clk                 (clk),
            .nreset              (nreset),
-           .arbmode             (mode),
-           .arbmask             ({N{1'b0}}),
+           .arbmode             (mode),                  // Templated
+           .arbmask             ({N{1'b0}}),             // Templated
            .umi_in_valid        (udev_req_valid[N-1:0]), // Templated
            .umi_in_cmd          (udev_req_cmd[N*CW-1:0]), // Templated
            .umi_in_dstaddr      (udev_req_dstaddr[N*AW-1:0]), // Templated
@@ -108,7 +108,6 @@ module umi_ram
                                         ~mem_resp_valid;
    assign udev_resp_cmd[N*CW-1:0]     = {N{mem_resp_cmd[CW-1:0]}};
    assign udev_resp_dstaddr[N*AW-1:0] = {N{mem_resp_dstaddr[AW-1:0]}};
-   assign udev_resp_srcaddr[N*AW-1:0] = {N{mem_resp_srcaddr[AW-1:0]}};
    assign udev_resp_data[N*DW-1:0]    = {N{mem_resp_data[DW-1:0]}};
 
    umi_memagent #(.CW(CW),
@@ -129,7 +128,6 @@ module umi_ram
                  .udev_resp_valid       (mem_resp_valid),
                  .udev_resp_cmd         (mem_resp_cmd[CW-1:0]),
                  .udev_resp_dstaddr     (mem_resp_dstaddr[AW-1:0]),
-                 .udev_resp_srcaddr     (mem_resp_srcaddr[AW-1:0]),
                  .udev_resp_data        (mem_resp_data[DW-1:0]),
                  .udev_resp_ready       (mem_resp_ready));
 

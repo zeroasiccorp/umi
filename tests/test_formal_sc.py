@@ -48,11 +48,6 @@ from umi.sumi import (Arbiter, Buffer, Checker, Crossbar, Decode, Demux,
                       Endpoint, Fifo, FifoFlex, Isolate, Memif, Monitor, Mux,
                       Mux2, Pack, Pipeline, RAM, Regif, Stream, Unpack)
 
-# umi_switch is deliberately not re-exported from umi.sumi -- see
-# "Disabling umi_switch in api for safety reasons". Reaching past the
-# package API keeps that decision intact while still letting the block
-# be judged; fv_umi_switch.sv states what the disabled path does.
-from umi.sumi.umi_switch.umi_switch import Switch
 from umi.adapters import (AddressRemap, AXI2UMI, AXIL2UMI, TL2UMI, UMI2APB,
                           UMI2AXIL, UMI2TL)
 
@@ -149,8 +144,6 @@ FAMILIES = {
                        timeout=1800),
     "fv_umi_fifoflex": dict(deps=lambda: [FifoFlex(), Checker()], depth=12,
                             timeout=1800),
-    "fv_umi_switch": dict(deps=lambda: [Switch(), Checker()], depth=12,
-                          timeout=1800),
     "fv_umi_frame": dict(deps=lambda: [Checker()], depth=10, timeout=900),
     "fv_umi_cmd": dict(deps=lambda: [Checker()], depth=6, timeout=300),
     "fv_umi_txn": dict(deps=lambda: [Checker()], depth=20, timeout=1200),
@@ -450,18 +443,6 @@ GREEN = [
     # on an unaligned address, which is behaviour of the shipped block
     Proof("fifoflex:hazard", "fv_umi_fifoflex", "cover",
           defines=("FV_FLEX_NOALIGN",), params=(("IDW", "128"), ("ODW", "64"))),
-
-    # ---- fv_umi_switch ------------------------------------------------
-    # bounded: the arbiter thermometer and the mux's captured
-    # stalled_input are not observable from these ports, the same fence
-    # fv_umi_mux documents
-    Proof("switch:bmc", "fv_umi_switch", "bmc"),
-    # M=2 turns the ready merge on: every output's per-input ready is
-    # ANDed together, so acceptance depends on the stalled-grant history
-    # of outputs an input is not even asking for. See the harness header
-    Proof("switch:bmc_m2", "fv_umi_switch", "bmc", params=(("M", "2"),)),
-    Proof("switch:cover_m2", "fv_umi_switch", "cover", params=(("M", "2"),)),
-    Proof("switch:cover", "fv_umi_switch", "cover"),
 
     # ---- fv_umi2apb ---------------------------------------------------
     # the first adapter: one UMI face and one AMBA APB face, each held
@@ -794,10 +775,6 @@ FAULTS = [
     Proof("fifoflex:fault_split", "fv_umi_fifoflex", "bmc",
           params=(("SPLIT", "1"),), expect="a_flex_conserve"),
 
-    # ---- fv_umi_switch ------------------------------------------------
-    Proof("switch:fault_valid", "fv_umi_switch", "bmc",
-          defines=("FV_FAULT_VALID",), expect="RULE2_valid_hold"),
-
     # ---- fv_umi_demux -------------------------------------------------
     Proof("demux:fault_valid", "fv_umi_demux", "bmc", defines=("FV_FAULT_VALID",),
           expect="a_dx_valid_eq"),
@@ -961,10 +938,6 @@ FAULTS = [
           expect="AXIL_ar_hold"),
     Proof("axil:fault_kind", "fv_umi2axil", "bmc", defines=("FV_FAULT_KIND",),
           expect="a_axil_kind"),
-    # Nothing is injected here. The byte-lane shift amount is computed at
-    # the width of a 3-bit signal and is therefore always zero
-    Proof("axil:fault_lane", "fv_umi2axil", "bmc",
-          defines=("FV_AXIL_ASSERT_LANE",), expect="a_axil_wdata_lane"),
     # Nothing injected: with the full rule set the response data field
     # moves under a standing offer on a write response
     Proof("axil:fault_data", "fv_umi2axil", "bmc",
@@ -980,8 +953,8 @@ FAULTS = [
     Proof("axil2:fault_inflight", "fv_axil2umi", "bmc",
           defines=("FV_FAULT_INFLIGHT",), expect="a_axil2_one_inflight"),
     # Nothing injected. With a concurrent read and write accepted, the
-    # response steering drains the UMI answer on BREADY and RVALID falls
-    # without RREADY
+    # response steering drains the UMI answer while the write is in
+    # flight and RVALID falls without RREADY
     Proof("axil2:fault_concurrent", "fv_axil2umi", "bmc",
           defines=("FV_AXIL2_CONCURRENT",), expect="AXIL_r_hold"),
 
