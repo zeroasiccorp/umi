@@ -581,7 +581,7 @@ module fv_umi_txn #(
         .req_valid(req_valid), .req_ready(req_ready), .req_cmd(req_cmd),
         .req_dstaddr({AW{1'b0}}), .req_srcaddr(a_srcaddr), .req_data({DW{1'b0}}),
         .resp_valid(c_valid), .resp_ready(resp_ready), .resp_cmd(c_cmd),
-        .resp_dstaddr(c_dstaddr), .resp_srcaddr({AW{1'b0}}), .resp_data(c_data),
+        .resp_dstaddr(c_dstaddr), .resp_data(c_data),
         .f_occ(chk_occ), .f_got(chk_got), .f_first(chk_first),
         .f_next_da(chk_next_da), .f_last_cmd(chk_last),
         .f_e0(chk_e0), .f_e1(chk_e1));
