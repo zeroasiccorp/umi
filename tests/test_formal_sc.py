@@ -223,8 +223,12 @@ class Proof:
 # inside a generate loop is printed as a Verilog escaped identifier,
 # which terminates with a SPACE -- "fv_umi_ram.\g_port[1].chk_resp :
 # RULE3_dstaddr_stable" -- so the separator is not always a bare colon.
+# Newer yosys (after 0.71) also prints the generate block a label sits
+# in, "fv_umi_cmd.chk_beat: g_assert.CMD2_atype_legal", so the label is
+# the last name after the colon, not the first.
 _FAIL_LABEL = re.compile(
-    r"(?:Assert failed in|Unreached cover statement at) \S+\s*: (\w+)")
+    r"(?:Assert failed in|Unreached cover statement at) \S+\s*: "
+    r"(?:\S+\.)?(\w+)")
 
 
 def _failed_labels(log: str):
