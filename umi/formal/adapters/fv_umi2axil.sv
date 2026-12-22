@@ -427,11 +427,13 @@ module fv_umi2axil #(
 
     // AXI byte-lane placement: a write to address A must present its
     // data in the byte lanes A[DWLOG-1:0] selects (umi2axil.v:199).
+    // It judges the block's own wdata, not obs_wdata, so the glitch
+    // axil:fault_w injects is caught by AXIL_w_stable alone.
     wire [31:0] lane_bits =
         {{(32-DWLOG){1'b0}}, shadow_addr[DWLOG-1:0]} * 32'd8;
     always @(posedge clk)
         if (nreset & f_past_exists & wvalid)
-            a_axil_wdata_lane : assert (obs_wdata == (shadow_data << lane_bits));
+            a_axil_wdata_lane : assert (wdata == (shadow_data << lane_bits));
 
     wire [4:0] resp_op = obs_resp_cmd[UMI_OPCODE_MSB:UMI_OPCODE_LSB];
 
