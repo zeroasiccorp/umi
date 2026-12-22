@@ -145,7 +145,6 @@ module lumi_regs
 
    //###############################################
    // Link Control Register - placeholder for now
-   // Previous content moved to ebrick regs
    //###############################################
    always @ (posedge clk or negedge nreset)
      if(!nreset)

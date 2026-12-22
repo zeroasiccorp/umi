@@ -59,7 +59,7 @@ module axil2umi #(
     output              axi_rvalid,
     input               axi_rready,
 
-    // Host port (per clink)
+    // Host port
     output              uhost_req_valid,
     output [CW-1:0]     uhost_req_cmd,
     output [AW-1:0]     uhost_req_dstaddr,

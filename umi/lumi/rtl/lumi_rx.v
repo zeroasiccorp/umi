@@ -24,7 +24,7 @@
 module lumi_rx
   #(parameter TARGET = "DEFAULT",                         // implementation target
     // for development only (fixed )
-    parameter IOW = 64,                                   // clink rx/tx width
+    parameter IOW = 64,                                   // phy rx/tx width
     parameter DW = 256,                                   // umi data width
     parameter CW = 32,                                    // umi data width
     parameter AW = 64,                                    // address width
@@ -60,8 +60,8 @@ module lumi_rx
     output            umi_req_out_valid,  // valid for fifo
     input             umi_req_out_ready,  // flow control from fifo
     // Credit interface
-    input [15:0]      csr_crdt_req_init,  // Initial value from clink_regs
-    input [15:0]      csr_crdt_resp_init, // Initial value from clink_regs
+    input [15:0]      csr_crdt_req_init,  // Initial value from lumi_regs
+    input [15:0]      csr_crdt_resp_init, // Initial value from lumi_regs
     output [15:0]     loc_crdt_req,       // Realtime rx credits to be sent to the remote side
     output [15:0]     loc_crdt_resp,      // Realtime rx credits to be sent to the remote side
     output reg [15:0] rmt_crdt_req,       // Credit value from remote side (for Tx)

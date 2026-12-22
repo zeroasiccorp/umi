@@ -28,11 +28,11 @@ module umi_memagent
     parameter CTRLW = 8,
     parameter SRAMTYPE = "DEFAULT"
     )
-   (// global ebrick controls (from clink0/ebrick_regs/bus)
+   (// clock and reset
     input             clk,    // clock signals
     input             nreset, // async active low reset
     input [CTRLW-1:0] sram_ctrl, // Control signal for SRAM
-    // Device port (per clink)
+    // Device port
     input             udev_req_valid,
     input [CW-1:0]    udev_req_cmd,
     input [AW-1:0]    udev_req_dstaddr,
@@ -293,7 +293,7 @@ module umi_memagent
                        (loc_cas_r ? (wmask_r >> (8*loc_addr_r[$clog2(DW/8)-1:0])) :
                                     {DW{1'b1}});
 
-endmodule // ebrick_core
+endmodule // umi_memagent
 // Local Variables:
 // verilog-library-directories:("./")
 // End:

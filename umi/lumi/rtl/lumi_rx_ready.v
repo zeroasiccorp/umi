@@ -24,7 +24,7 @@
 module lumi_rx_ready
   #(parameter TARGET = "DEFAULT",                         // implementation target
     // for development only (fixed )
-    parameter IOW = 64,                                   // clink rx/tx width
+    parameter IOW = 64,                                   // phy rx/tx width
     parameter DW = 256,                                   // umi data width
     parameter CW = 32,                                    // umi data width
     parameter AW = 64                                     // address width

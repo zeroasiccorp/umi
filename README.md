@@ -708,7 +708,6 @@ After reset both sides of the link wake up in non-active state and can only acce
 UMI link layer can be transported over several physical layer options.
 The following options are supported and their mapping outlined below:
 
-* Zero ASIC Chip Link (CLINK) physical layer
 * Bunch of Wires (BoW)
 * Advanced Interface Bus (AIB)
 * Universal Chiplet Interconnect Express (UCIe)
@@ -919,11 +918,11 @@ The following examples are provided as reference for mapping LUMI over BoW, AIB 
 LUMI over BoW will use BoW physical layer only. BoW physical layer does not have any framing to the data and therefore requires sending LUMI valid signal over a data lane.
 The signal mapping is the following:
 
-| BoW signal   | CLINK signal   | Description                          |
+| BoW signal   | LUMI signal    | Description                          |
 | ------------ | -------------- | ------------------------------------ |
 | TX Data      | txdata + txvld | Data to transmit over BoW            |
 | RX Data      | rxdata + rxvld | Data received over BoW               |
-| Core clk     | clk[0]         | CLINK clock to be used as BoW clock  |
+| Core clk     | clk[0]         | LUMI clock used as the BoW clock     |
 
 Other, optional, signals like FEC and AUX will not be used by LUMI.
 
@@ -932,12 +931,12 @@ Other, optional, signals like FEC and AUX will not be used by LUMI.
 AIB uses a simple, no framing data structure. When transporting LUMI over AIB the LUMI interface will connect to the AIB MAC interface.
 The signal mapping for AIB MAC is the following:
 
-| AIB signal   | CLINK signal | Description                          |
+| AIB signal   | LUMI signal  | Description                          |
 | ------------ | ------------ | ------------------------------------ |
 | data_out     | txdata       | Data to transmit over AIB            |
 | data_in      | rxdata       | Data received over AIB               |
-| m_ns_fwd_clk | clk[0]       | CLINK clock to be used as AIB clock  |
-| m_fw_fwd_clk | ------       | CLINK does not use Rx clock          |
+| m_ns_fwd_clk | clk[0]       | LUMI clock used as the AIB clock     |
+| m_fw_fwd_clk | ------       | LUMI does not use the Rx clock       |
 | ns_mac_rdy   | txctrl[0]    | Valid signal for TX data             |
 | fs_mac_rdy   | rxctrl[0]    | Valid signal for RX data             |
 
@@ -948,19 +947,19 @@ Other optional AIB Plus signals are not required for LUMI-AIB connection and wil
 LUMI over UCIe will use UCIe Raw Die-to-Die interface (RDI).
 The signal mapping for RDI is the following:
 
-| UCIe signal    | CLINK signal | Description                          |
+| UCIe signal    | LUMI signal  | Description                          |
 | -------------- | ------------ | ------------------------------------ |
 | lclk           | clk[0]       | clock                                |
 | lp_irdy        | txctrl[0]    | data ready signal - same as valid    |
 | lp_valid       | txctrl[0]    | data valid indication                |
 | lp_data        | txdata       | data to be transmitted               |
 | lp_retimer_crd | ------       | Not used (for retimer only)          |
-| pl_trdy        | ------       | Not used (FC handled at CLINK level) |
+| pl_trdy        | ------       | Not used (FC handled by LUMI)        |
 | pl_valid       | rxctrl[0]    | data valid from phy                  |
 | pl_data        | rxdata       | data from phy                        |
 | pl_retimer_crd | ------       | Not used (for retimer only)          |
 
-UCIe also requires implementing other phy control logic to maintain the link. The following signals will be handled by the UCIe<->CLINK bridge and not exposed to the CLINK. They should handled and set before the link is declaered active.
+UCIe also requires implementing other phy control logic to maintain the link. The following signals will be handled by the UCIe<->LUMI bridge and not exposed to LUMI. They should handled and set before the link is declaered active.
 
 - lp_state_req
 - lp_linkerror

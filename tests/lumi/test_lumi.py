@@ -150,7 +150,7 @@ def test_lumi(lumi_dut, chip_topo, random_seed, sb_umi_valid_mode, sb_umi_ready_
 
     print("### UMI READS ###")
 
-    # 1 byte - the ebrick_core template does not support unaligned byte accesses
+    # 1 byte; unaligned byte accesses are not supported
     rdbuf = host.read(0x10, 1, np.uint8, srcaddr=0x0000110000000000)
     val8 = rdbuf.view(np.uint8)[0]
     print(f"Read: 0x{val8:08x}")

@@ -165,7 +165,7 @@ module lumi
    // End of automatics
 
    //##########################
-   // Central CLINK controller
+   // Central LUMI controller
    //##########################
 
    /*lumi_regs  AUTO_TEMPLATE (
@@ -228,7 +228,7 @@ module lumi
    //###########################
 
    // synchronization fifo
-   // The clink/phy works on a different clock so need a fifo
+   // The phy works on a different clock so need a fifo
    /* umi_fifoflex AUTO_TEMPLATE(
     .umi_in_clk     (phy_clk),
     .umi_in_nreset  (phy_nreset),
@@ -498,7 +498,7 @@ module lumi
            .loc_crdt_init               (loc_crdt_init[1:0]),
            .rmt_crdt_init               (rmt_crdt_init[1:0]));
 
-endmodule // clink
+endmodule // lumi
 // Local Variables:
 // verilog-library-directories:("." "../../umi/rtl" )
 // End:

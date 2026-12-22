@@ -56,7 +56,7 @@ module umi2tl #(
     input  wire [ODW-1:0]   tl_d_data,
     input  wire             tl_d_corrupt,
 
-    // Device port (per clink)
+    // Device port
     input  wire             udev_req_valid,
     input  wire [CW-1:0]    udev_req_cmd,
     input  wire [AW-1:0]    udev_req_dstaddr,

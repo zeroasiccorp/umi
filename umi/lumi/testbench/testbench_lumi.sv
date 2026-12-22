@@ -155,7 +155,7 @@ module testbench (
              .valid(host_resp_valid)
              );
 
-   // No clink so driving all clock from the tb
+   // No phy, so the tb drives all clocks
    wire rxclk = clk;
    wire txclk = clk;
    wire phy_clk = clk;

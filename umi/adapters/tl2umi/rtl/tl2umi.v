@@ -62,7 +62,7 @@ module tl2umi #(
     output reg [63:0] tl_d_data,
     output            tl_d_corrupt,
 
-    // Host port (per clink)
+    // Host port
     output            uhost_req_valid,
     output [CW-1:0]   uhost_req_cmd,
     output [AW-1:0]   uhost_req_dstaddr,

@@ -188,7 +188,7 @@ module lumi_tx
    //########################################
    //# Credit management
    //########################################
-   // credit counters store the number of transmitted bytes in units of CLINK width
+   // credit counters store the number of transmitted bytes in units of the phy width
 
    always @(posedge clk or negedge nreset)
      if (~nreset)
@@ -423,7 +423,7 @@ module lumi_tx
    assign byterate[$clog2(DW+AW+AW+CW)-1:0] = {{($clog2(DW+AW+AW+CW)-8){1'b0}},iowidth[7:0]};
 
    //########################################
-   //# FLOW CONTROL - currently not affected by CLINK RX ready.
+   //# FLOW CONTROL - currently not affected by the phy RX ready.
    // No point in fixing since we will move to credit based FC.
    //########################################
 
