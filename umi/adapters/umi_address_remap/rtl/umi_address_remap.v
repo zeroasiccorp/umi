@@ -19,11 +19,11 @@
  * This module remaps UMI transactions across different memory regions.
  * The module introduces a new parameter called IDSB which denotes the bit at
  * which the chip ID starts in a umi address. This parameter can also be
- * considered as the per ebrick/clink address space. For example, in a 64 bit
- * address space, IDSB is 40 - along with IDW = 16, this mean the chip ID
- * resides between IDSB + IDW - 1 to IDSB i.e. bits 55:40. Additionally, one
- * can also infer that the addresses within a clink/umi connected device is
- * 40 bits wide i.e. a memory space of 1 TiB.
+ * considered as the size of each device's address space. For example, in a
+ * 64 bit address space, IDSB is 40 - along with IDW = 16, this mean the chip
+ * ID resides between IDSB + IDW - 1 to IDSB i.e. bits 55:40. Additionally,
+ * one can also infer that the addresses within a device are 40 bits wide
+ * i.e. a memory space of 1 TiB.
 
  * Limitation:
  * NMAPS parameterization is incomplete

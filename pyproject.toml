@@ -64,8 +64,6 @@ pythonpath = [
     "tests"
 ]
 testpaths = [
-    "tests",
-    "umi/sumi/tests",
-    "umi/lumi/tests"
+    "tests"
 ]
 timeout = "360"

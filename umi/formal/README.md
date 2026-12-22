@@ -126,11 +126,8 @@ Per-proof limits are in each harness header. The ones that apply broadly:
   because k-induction cannot close payload identity at all. In place of
   independent corroboration there is the fault matrix: 134 rows that each
   inject a bug and must each still produce a counterexample.
-* **Two blocks are not exported.** `umi_switch` is deliberately kept out of
-  `umi.sumi`, so `fv_umi_switch` imports it directly. `umi_packet_merge_greedy`
-  does not elaborate -- `umi_packet_merge_greedy.v:158` reads signals declared
-  at `:240-241`, and slang rejects the forward reference -- so it has no proof
-  until that is fixed.
+* **One block is not exported.** `umi_switch` is deliberately kept out of
+  `umi.sumi`, so `fv_umi_switch` imports it directly.
 * **LUMI has no proofs here**, and neither does any data width above the
   per-harness value in the table above.
 
