@@ -938,10 +938,6 @@ FAULTS = [
           expect="AXIL_ar_hold"),
     Proof("axil:fault_kind", "fv_umi2axil", "bmc", defines=("FV_FAULT_KIND",),
           expect="a_axil_kind"),
-    # Nothing is injected here. The byte-lane shift amount is computed at
-    # the width of a 3-bit signal and is therefore always zero
-    Proof("axil:fault_lane", "fv_umi2axil", "bmc",
-          defines=("FV_AXIL_ASSERT_LANE",), expect="a_axil_wdata_lane"),
     # Nothing injected: with the full rule set the response data field
     # moves under a standing offer on a write response
     Proof("axil:fault_data", "fv_umi2axil", "bmc",

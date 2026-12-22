@@ -58,7 +58,7 @@ holding the violating values. Open the row *before* the one the log names.
 | `sumi/fv_umi_txn` | `umi_txn_checker` | response-side transaction / framing against a perfect in-order responder | 5 | 8 |
 | `sumi/fv_umi_frame` | `umi_frame_checker` | intra-message framing on a single channel, the request side included: the checker's assume face and assert face agree | 3 | 7 |
 | `adapters/fv_umi2apb` | `umi2apb` | the AMBA APB requester face (phase order, hold, payload stability, and PSTRB inactive on a read) and the SUMI response the block builds for the request it served; atomics and RDMA never reach the bus (bounded) | 4 | 4 |
-| `adapters/fv_umi2axil` | `umi2axil` | the AXI4-Lite manager face: VALID hold and payload stability on the three channels the block owns, against a completer model that answers only what it was asked (bounded) | 3 | 6 |
+| `adapters/fv_umi2axil` | `umi2axil` | the AXI4-Lite manager face: VALID hold and payload stability on the three channels the block owns, and write data in the byte lanes its address selects, against a completer model that answers only what it was asked (bounded) | 3 | 5 |
 | `adapters/fv_axil2umi` | `axil2umi` | the same AXI4-Lite law set from the subordinate side -- B and R asserted, AW/W/AR assumed -- plus the SUMI request channel the block drives (bounded) | 3 | 5 |
 | `adapters/fv_axi2umi` | `axi2umi` | the AXI4 subordinate face including the burst obligations AXI4-Lite does not have: RID held across a burst, RLAST on beat ARLEN+1 and nowhere else (bounded) | 4 | 5 |
 | `adapters/fv_tl2umi` | `tl2umi` | the TileLink-UL subordinate D channel: response-opcode legality, and that D holds still once offered -- which TileLink does not require, so it is claimed as a block property. The manager is held only to the TL-UL request rules it really has. The D-to-A correspondence laws are written but not proven -- see the harness header (bounded) | 2 | 3 |
@@ -85,14 +85,13 @@ its ASSUME face is not covered (see the scope note below).
 
 Seven blocks do not satisfy a law a reader would expect, and each such
 law has a row that REQUIRES the failure so it cannot regress into
-silence -- nine rows over the seven blocks. Nothing is injected on
+silence -- eight rows over the seven blocks. Nothing is injected on
 any of them: the shipped configuration is the subject.
 
 | row | what it requires to fail | why |
 |---|---|---|
 | `ram:fault_stable` | `RULE3_dstaddr_stable` | the broadcast response address moves while an answer is standing unaccepted |
 | `fifoflex:fault_split` | `a_flex_conserve` | at `SPLIT=1`, the arm `umi_memagent` instantiates, more bytes are delivered than were accepted |
-| `axil:fault_lane` | `a_axil_wdata_lane` | the byte-lane shift amount `(req_data_shift << 3)` is evaluated at the 3-bit width of `req_data_shift`, so it is always zero and an unaligned access is never shifted into its lane |
 | `axil:fault_data` | `RULE3_data_stable` | `udev_resp_data` is driven by `axi_rdata` with no term selecting the live response channel, so on a write response the UMI payload moves under a standing offer |
 | `axil2:fault_concurrent` | `AXIL_r_hold` | `axi_awready` and `axi_arready` are the same expression, so a manager raising AWVALID and ARVALID together has both accepted on one edge; the response steering then drains the UMI answer on BREADY and RVALID falls without RREADY |
 | `axi:fault_multi` | `AXI_r_id` | one `ar_id` register and no burst term on `s_axi_arready`, so a second read burst accepted while the first is still returning overwrites RID under a standing RVALID -- against the block's own claim that RID is "held constant for all beats" |

@@ -109,9 +109,6 @@
  *   axil:fault_w          must FAIL, AXIL_w_stable
  *   axil:fault_ar         must FAIL, AXIL_ar_hold
  *   axil:fault_kind       must FAIL, a_axil_kind
- *   axil:fault_lane       must FAIL, a_axil_wdata_lane. Nothing
- *                         injected -- the byte-lane shift amount is
- *                         evaluated at 3 bits and is always zero
  *   axil:fault_data       must FAIL, RULE3_data_stable. Nothing
  *                         injected -- the response data field moves
  *                         under a standing offer on a write response
@@ -428,19 +425,13 @@ module fv_umi2axil #(
 
     localparam DWLOG = $clog2(DW / 8);
 
-`ifdef FV_AXIL_ASSERT_LANE
     // AXI byte-lane placement: a write to address A must present its
-    // data in the byte lanes A[DWLOG-1:0] selects. umi2axil intends
-    // exactly this (umi2axil.v:200) but the shift amount it computes,
-    // (req_data_shift << 3), is evaluated at the 3-bit width of
-    // req_data_shift and is therefore always zero. This row asserts the
-    // law and is pinned as a must-FAIL.
+    // data in the byte lanes A[DWLOG-1:0] selects (umi2axil.v:199).
     wire [31:0] lane_bits =
         {{(32-DWLOG){1'b0}}, shadow_addr[DWLOG-1:0]} * 32'd8;
     always @(posedge clk)
         if (nreset & f_past_exists & wvalid)
             a_axil_wdata_lane : assert (obs_wdata == (shadow_data << lane_bits));
-`endif
 
     wire [4:0] resp_op = obs_resp_cmd[UMI_OPCODE_MSB:UMI_OPCODE_LSB];
 
