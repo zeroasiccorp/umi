@@ -37,7 +37,6 @@ module umi_splitter
     output          umi_resp_out_valid,
     output [CW-1:0] umi_resp_out_cmd,
     output [AW-1:0] umi_resp_out_dstaddr,
-    output [AW-1:0] umi_resp_out_srcaddr,
     output [DW-1:0] umi_resp_out_data,
     input           umi_resp_out_ready,
     // UMI Output
@@ -107,7 +106,6 @@ module umi_splitter
    // Broadcasting packet
    assign umi_resp_out_cmd[CW-1:0]     = umi_in_cmd[CW-1:0];
    assign umi_resp_out_dstaddr[AW-1:0] = umi_in_dstaddr[AW-1:0];
-   assign umi_resp_out_srcaddr[AW-1:0] = umi_in_srcaddr[AW-1:0];
    assign umi_resp_out_data[DW-1:0]    = umi_in_data[DW-1:0];
 
    assign umi_req_out_cmd[CW-1:0]     = umi_in_cmd[CW-1:0];

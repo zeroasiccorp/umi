@@ -27,7 +27,7 @@
  *   or write, supported or not, exclusive or not, is executed as one
  *   full register at the aligned-down address and modelled that way; an
  *   unsupported one is answered DEVERR.
- * - Checked: every response (cmd, data, dstaddr, srcaddr) against the
+ * - Checked: every response (cmd, data, dstaddr) against the
  *   model in order; response held while not taken; no register cycle
  *   without reg_ready or at an unaligned address; the register space
  *   against the model at the end.
@@ -72,7 +72,6 @@ module tb_umi_regif;
    wire             udev_resp_valid;
    wire [CW-1:0]    udev_resp_cmd;
    wire [AW-1:0]    udev_resp_dstaddr;
-   wire [AW-1:0]    udev_resp_srcaddr;
    wire [DW-1:0]    udev_resp_data;
    wire             reg_write;
    wire             reg_read;
@@ -88,7 +87,6 @@ module tb_umi_regif;
    // expected responses, in order
    reg [CW-1:0]     exp_cmd  [0:N-1];
    reg [AW-1:0]     exp_dst  [0:N-1];
-   reg [AW-1:0]     exp_src  [0:N-1];
    reg [DW-1:0]     exp_data [0:N-1];
 
    integer          qw;
@@ -148,7 +146,6 @@ module tb_umi_regif;
              .udev_resp_valid   (udev_resp_valid),
              .udev_resp_cmd     (udev_resp_cmd),
              .udev_resp_dstaddr (udev_resp_dstaddr),
-             .udev_resp_srcaddr (udev_resp_srcaddr),
              .udev_resp_data    (udev_resp_data),
              .udev_resp_ready   (udev_resp_ready),
              .reg_write         (reg_write),
@@ -232,16 +229,14 @@ module tb_umi_regif;
             begin
                if ((udev_resp_cmd !== exp_cmd[qr]) ||
                    (udev_resp_data !== exp_data[qr]) ||
-                   (udev_resp_dstaddr !== exp_dst[qr]) ||
-                   (udev_resp_srcaddr !== exp_src[qr]))
+                   (udev_resp_dstaddr !== exp_dst[qr]))
                  begin
                     errs = errs + 1;
                     $display("ERROR: response %0d cmd %h/%h data %h/%h",
                              qr, udev_resp_cmd, exp_cmd[qr],
                              udev_resp_data, exp_data[qr]);
-                    $display("       dstaddr %h/%h srcaddr %h/%h",
-                             udev_resp_dstaddr, exp_dst[qr],
-                             udev_resp_srcaddr, exp_src[qr]);
+                    $display("       dstaddr %h/%h",
+                             udev_resp_dstaddr, exp_dst[qr]);
                  end
                qr = qr + 1;
             end
@@ -288,7 +283,6 @@ module tb_umi_regif;
                                (m_op == UMI_REQ_WRITE) ? UMI_RESP_WRITE :
                                                          UMI_RESP_READ};
                exp_dst[qw]  = udev_req_srcaddr;
-               exp_src[qw]  = udev_req_dstaddr;
                exp_data[qw] = m_data;
                qw = qw + 1;
             end

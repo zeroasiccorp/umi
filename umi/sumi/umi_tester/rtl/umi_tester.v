@@ -25,7 +25,8 @@
  *   transactions from memory, incrementing the memory
  *   read address and sending a UMI transaction whnile 'go' is held high.
  *
- * - UMI responses are stored in the a separate response RAM.
+ * - UMI responses are stored in the a separate response RAM, in the
+ *   same format. Responses have no srcaddr, so that field is zero.
  *
  * - The local memory has one host transaction per memory address,
  *   with the following format: [MSB..LSB]
@@ -110,7 +111,6 @@ module umi_tester
     input            uhost_resp_valid,
     input [CW-1:0]   uhost_resp_cmd,
     input [AW-1:0]   uhost_resp_dstaddr,
-    input [AW-1:0]   uhost_resp_srcaddr,
     input [DW-1:0]   uhost_resp_data,
     output           uhost_resp_ready
     );
@@ -187,8 +187,8 @@ module umi_tester
                     $time);
 
          if (uhost_resp_valid & uhost_resp_ready)
-           $display("(response) data=%h srcaddr=%h dstaddr=%h cmd=%h (%0t)",
-                    uhost_resp_data, uhost_resp_srcaddr,
+           $display("(response) data=%h dstaddr=%h cmd=%h (%0t)",
+                    uhost_resp_data,
                     uhost_resp_dstaddr, uhost_resp_cmd,
                     $time);
       end
@@ -263,7 +263,7 @@ module umi_tester
    assign resp_din[TCW-1:1]           = gpio_in[TCW-2:0];
    assign resp_din[TCW+:CW]           = uhost_resp_cmd[CW-1:0];
    assign resp_din[(TCW+CW)+:AW]      = uhost_resp_dstaddr[AW-1:0];
-   assign resp_din[(TCW+CW+AW)+:AW]   = uhost_resp_srcaddr[AW-1:0];
+   assign resp_din[(TCW+CW+AW)+:AW]   = {AW{1'b0}};
    assign resp_din[(TCW+CW+2*AW)+:DW] = uhost_resp_data[DW-1:0];
 
    //####################################################
@@ -515,7 +515,6 @@ module tb();
                .uhost_resp_valid(uhost_req_valid),       // Templated
                .uhost_resp_cmd  (uhost_req_cmd[CW-1:0]), // Templated
                .uhost_resp_dstaddr(uhost_req_dstaddr[AW-1:0]), // Templated
-               .uhost_resp_srcaddr(uhost_req_srcaddr[AW-1:0]), // Templated
                .uhost_resp_data (uhost_req_data[DW-1:0])); // Templated
 
 endmodule

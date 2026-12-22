@@ -72,7 +72,6 @@ module testbench (
    wire [DW-1:0]        umi_resp_in_data;
    wire [AW-1:0]        umi_resp_in_dstaddr;
    wire                 umi_resp_in_ready;
-   wire [AW-1:0]        umi_resp_in_srcaddr;
    wire                 umi_resp_in_valid;
    // End of automatics
 
@@ -143,7 +142,7 @@ module testbench (
    umi_fifo_rx_i(/*AUTOINST*/
                  // Outputs
                  .fifo_full             (),                      // Templated
-                 .fifo_almost_full      (),
+                 .fifo_almost_full      (),                      // Templated
                  .fifo_empty            (),                      // Templated
                  .umi_in_ready          (umi_req_in_ready),      // Templated
                  .umi_out_valid         (umi_req_out_valid),     // Templated
@@ -182,7 +181,6 @@ module testbench (
                    .udev_resp_valid     (umi_resp_in_valid),     // Templated
                    .udev_resp_cmd       (umi_resp_in_cmd[CW-1:0]), // Templated
                    .udev_resp_dstaddr   (umi_resp_in_dstaddr[AW-1:0]), // Templated
-                   .udev_resp_srcaddr   (umi_resp_in_srcaddr[AW-1:0]), // Templated
                    .udev_resp_data      (umi_resp_in_data[DW-1:0]), // Templated
                    // Inputs
                    .clk                 (clk),
@@ -198,6 +196,7 @@ module testbench (
    /* umi_fifo AUTO_TEMPLATE(
     .umi_.*_clk     (clk),
     .umi_.*_nreset  (nreset),
+    .umi_in_srcaddr ({AW{1'b0}}),
     .umi_in_\(.*\)  (umi_resp_in_\1[]),
     .umi_out_ready  (umi_resp_out_ready & initdone),
     .umi_out_\(.*\) (umi_resp_out_\1[]),
@@ -213,7 +212,7 @@ module testbench (
    umi_fifo_tx_i(/*AUTOINST*/
                  // Outputs
                  .fifo_full             (),                      // Templated
-                 .fifo_almost_full      (),
+                 .fifo_almost_full      (),                      // Templated
                  .fifo_empty            (),                      // Templated
                  .umi_in_ready          (umi_resp_in_ready),     // Templated
                  .umi_out_valid         (umi_resp_out_valid),    // Templated
@@ -229,7 +228,7 @@ module testbench (
                  .umi_in_valid          (umi_resp_in_valid),     // Templated
                  .umi_in_cmd            (umi_resp_in_cmd[CW-1:0]), // Templated
                  .umi_in_dstaddr        (umi_resp_in_dstaddr[AW-1:0]), // Templated
-                 .umi_in_srcaddr        (umi_resp_in_srcaddr[AW-1:0]), // Templated
+                 .umi_in_srcaddr        ({AW{1'b0}}),            // Templated
                  .umi_in_data           (umi_resp_in_data[DW-1:0]), // Templated
                  .umi_out_clk           (clk),                   // Templated
                  .umi_out_nreset        (nreset),                // Templated

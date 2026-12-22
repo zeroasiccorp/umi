@@ -77,7 +77,6 @@ module umi_endpoint
     output          udev_resp_valid,
     output [CW-1:0] udev_resp_cmd,
     output [AW-1:0] udev_resp_dstaddr,
-    output [AW-1:0] udev_resp_srcaddr,
     output [DW-1:0] udev_resp_data,
     input           udev_resp_ready,
     // Memory interface
@@ -152,7 +151,6 @@ module umi_endpoint
    reg                  loc_vld_keep;
    reg [CW-1:0]         loc_cmd_out;
    reg [AW-1:0]         loc_dstaddr_out;
-   reg [AW-1:0]         loc_srcaddr_out;
    reg [DW-1:0]         loc_data_keep;
    wire [DW-1:0]        loc_data_out;
 
@@ -450,7 +448,6 @@ module umi_endpoint
        begin
           loc_cmd_out[CW-1:0]     <= {CW{1'b0}};
           loc_dstaddr_out[AW-1:0] <= {AW{1'b0}};
-          loc_srcaddr_out[AW-1:0] <= {AW{1'b0}};
        end
      else if (loc_resp)
        begin
@@ -459,8 +456,6 @@ module umi_endpoint
           loc_dstaddr_out[AW-1:0] <= udev_req_srcaddr[AW-1:0] +
                                      (cmd_read ? {{(AW-16){1'b0}}, off_r[15:0]} :
                                                  {AW{1'b0}});
-          loc_srcaddr_out[AW-1:0] <= cmd_read ? cur_addr[AW-1:0] :
-                                                udev_req_dstaddr[AW-1:0];
        end
 
    // Data storage in case ready is low (at the response cycle)
@@ -489,7 +484,6 @@ module umi_endpoint
    assign udev_resp_valid           = loc_vld_out;
    assign udev_resp_cmd[CW-1:0]     = loc_cmd_out;
    assign udev_resp_dstaddr[AW-1:0] = loc_dstaddr_out;
-   assign udev_resp_srcaddr[AW-1:0] = loc_srcaddr_out;
    assign udev_resp_data[DW-1:0]    = loc_data_out;
 
 `ifndef SYNTHESIS

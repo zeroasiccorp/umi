@@ -42,7 +42,6 @@ module umi_memagent
     output            udev_resp_valid,
     output [CW-1:0]   udev_resp_cmd,
     output [AW-1:0]   udev_resp_dstaddr,
-    output [AW-1:0]   udev_resp_srcaddr,
     output [DW-1:0]   udev_resp_data,
     input             udev_resp_ready
     /*AUTOINPUT*/
@@ -132,7 +131,6 @@ module umi_memagent
                 .udev_resp_valid(udev_resp_valid),
                 .udev_resp_cmd  (udev_resp_cmd[CW-1:0]),
                 .udev_resp_dstaddr(udev_resp_dstaddr[AW-1:0]),
-                .udev_resp_srcaddr(udev_resp_srcaddr[AW-1:0]),
                 .udev_resp_data (udev_resp_data[DW-1:0]),
                 .loc_addr       (loc_addr[AW-1:0]),
                 .loc_write      (loc_write),

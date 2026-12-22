@@ -71,7 +71,6 @@ module testbench (
    wire [N-1:0]         udev_resp_valid;
    wire [N*CW-1:0]      udev_resp_cmd;
    wire [N*AW-1:0]      udev_resp_dstaddr;
-   wire [N*AW-1:0]      udev_resp_srcaddr;
    wire [N*DW-1:0]      udev_resp_data;
    wire [N-1:0]         udev_resp_ready;
 
@@ -123,7 +122,7 @@ module testbench (
                        .valid(udev_resp_valid[i] & initdone),
                        .cmd(udev_resp_cmd[i*CW+:CW]),
                        .dstaddr(udev_resp_dstaddr[i*AW+:AW]),
-                       .srcaddr(udev_resp_srcaddr[i*AW+:AW]),
+                       .srcaddr({AW{1'b0}}),
                        .data(udev_resp_data[i*DW+:DW]),
                        .ready(udev_resp_ready[i])
                        );
@@ -157,19 +156,18 @@ module testbench (
              .udev_resp_valid     (udev_resp_valid[N-1:0]),
              .udev_resp_cmd       (udev_resp_cmd[N*CW-1:0]),
              .udev_resp_dstaddr   (udev_resp_dstaddr[N*AW-1:0]),
-             .udev_resp_srcaddr   (udev_resp_srcaddr[N*AW-1:0]),
              .udev_resp_data      (udev_resp_data[N*DW-1:0]),
              // Inputs
              .clk                 (clk),
              .nreset              (nreset),
-             .mode                (mode),
              .sram_ctrl           (sram_ctrl[CTRLW-1:0]),
-             .udev_req_valid      (udev_req_valid[N-1:0] & {N{initdone}}),
+             .mode              (mode[1:0]),
+             .udev_req_valid    (udev_req_valid & {N{initdone}}), // Templated
              .udev_req_cmd        (udev_req_cmd[N*CW-1:0]),
              .udev_req_dstaddr    (udev_req_dstaddr[N*AW-1:0]),
              .udev_req_srcaddr    (udev_req_srcaddr[N*AW-1:0]),
              .udev_req_data       (udev_req_data[N*DW-1:0]),
-             .udev_resp_ready     (udev_resp_ready[N-1:0] & {N{initdone}}));
+             .udev_resp_ready   (udev_resp_ready & {N{initdone}})); // Templated
 
    // waveform dump
    `SB_SETUP_PROBES();
