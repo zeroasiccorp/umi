@@ -6,13 +6,7 @@ from cocotbext.umi.sumi import SumiCmdType
 from adapters.umi2axil.env import UMI2AXILEnv, make_request
 
 
-# RTL bug, umi/adapters/umi2axil/rtl/umi2axil.v lines 199 and 348: the shift
-# amount (req_data_shift << 3) is self-determined, DWLOG bits wide, so the
-# byte-to-bit conversion is truncated (to 0 for DW=64). WDATA is not moved to
-# the lane of dstaddr although WSTRB is, and RDATA is not moved down to lane
-# 0 of the response: every access whose dstaddr is not bus width aligned
-# writes and returns the wrong bytes.
-@cocotb.test(timeout_time=1, timeout_unit="ms", expect_fail=True)
+@cocotb.test(timeout_time=1, timeout_unit="ms")
 async def test_unaligned(dut: SimHandleBase):
     """
     Requests whose dstaddr is not bus width aligned:
