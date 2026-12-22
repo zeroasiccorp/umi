@@ -52,13 +52,13 @@
  *   a_axil2_one_inflight  the block serves one AXI transaction at a
  *                     time -- awready and arready are both
  *                     !(write_in_flight | read_in_flight)
- *                     (axil2umi.v:167, 227)
+ *                     (axil2umi.v, axi_awready and axi_arready)
  *
  * WHY THE RESPONSE PASSTHROUGH HOLDS. axi_rdata is uhost_resp_data
- * directly (axil2umi.v:306) and axi_rvalid follows uhost_resp_valid
- * (axil2umi.v:308-311), so AXI stability on R rests entirely on the UMI
+ * directly and axi_rvalid follows uhost_resp_valid (axil2umi.v, Read
+ * response), so AXI stability on R rests entirely on the UMI
  * device keeping README 4.2 rule 3. The block earns that by driving
- * uhost_resp_ready from axi_rready (axil2umi.v:301-303): while the AXI
+ * uhost_resp_ready from axi_rready during a read: while the AXI
  * manager is not ready the UMI response is not consumed, so it cannot
  * be replaced underneath. That chain is what AXIL_r_stable checks, and
  * it is the reason the UMI response channel here is constrained by the
@@ -66,9 +66,11 @@
  *
  * NOT PROVEN HERE. The address composition (chipid, local_routing and
  * the offset arithmetic) and the AXI-to-UMI error mapping are single
- * assigns off registered inputs. The write-strobe accumulator
- * (axil2umi.v:145-147) is byte-accounting and belongs with the work
- * umi_fifoflex also wants.
+ * assigns off registered inputs. Splitting WSTRB into one UMI write per
+ * contiguous run is byte accounting, checked by the simulation tests in
+ * tests/adapters/axil2umi. B is driven from registers (the remaining
+ * strobe runs and the worst error), so its stability does not rest on
+ * the UMI device.
  *
  * SCOPE. Bounded. One clock. Single-beat AXI4-Lite transfers, which is
  * all AXI4-Lite has.
@@ -242,14 +244,14 @@ module fv_axil2umi #(
 `ifndef FV_AXIL2_CONCURRENT
     // axi_awready and axi_arready are the SAME expression,
     // !(write_in_flight | read_in_flight) & reset_done
-    // (axil2umi.v:167 and :227). AXI4-Lite lets a manager raise AWVALID
+    // (axil2umi.v). AXI4-Lite lets a manager raise AWVALID
     // and ARVALID on the same cycle -- the address channels are
     // independent -- and when it does, both are accepted on one edge
     // and the block holds a write and a read in flight at once. Its
-    // response steering (axil2umi.v:301-303) picks the B channel
-    // whenever write_in_flight is set, so the UMI response is drained
-    // on BREADY while RVALID is still standing, and RVALID drops
-    // without RREADY.
+    // response steering takes every UMI response while a write is in
+    // flight (uhost_resp_ready follows wait_resp), so a UMI answer is
+    // drained while RVALID is still standing, and RVALID drops without
+    // RREADY.
     //
     // The green rows assume the manager does not do this. The hazard
     // row withdraws the assumption and pins the consequence.

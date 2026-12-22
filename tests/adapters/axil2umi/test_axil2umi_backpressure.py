@@ -13,7 +13,8 @@ async def test_backpressure(dut: SimHandleBase):
     """
       1. uhost_req_ready low: the UMI request is held, no further AXI
          address is accepted (one transaction in flight)
-      2. BREADY low: the UMI write response is held (uhost_resp_ready low)
+      2. BREADY low: the adapter takes the UMI write response (a write may
+         be several UMI writes) and B stays valid until BREADY rises
       3. RREADY low: the UMI read response is held
     """
     env = AXIL2UMIEnv(dut)
@@ -45,7 +46,7 @@ async def test_backpressure(dut: SimHandleBase):
     b_channel.pause = True
     wr = cocotb.start_soon(env.master.write(0x200, data, prot=AxiProt(0)))
     await ClockCycles(env.clk, 100)
-    assert int(dut.uhost_resp_valid.value) == 1 and int(dut.uhost_resp_ready.value) == 0
+    assert int(dut.uhost_resp_valid.value) == 0, "UMI write response not taken"
     assert int(dut.axi_bvalid.value) == 1 and not wr.done()
     b_channel.pause = False
     await wr

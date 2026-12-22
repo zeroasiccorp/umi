@@ -953,8 +953,8 @@ FAULTS = [
     Proof("axil2:fault_inflight", "fv_axil2umi", "bmc",
           defines=("FV_FAULT_INFLIGHT",), expect="a_axil2_one_inflight"),
     # Nothing injected. With a concurrent read and write accepted, the
-    # response steering drains the UMI answer on BREADY and RVALID falls
-    # without RREADY
+    # response steering drains the UMI answer while the write is in
+    # flight and RVALID falls without RREADY
     Proof("axil2:fault_concurrent", "fv_axil2umi", "bmc",
           defines=("FV_AXIL2_CONCURRENT",), expect="AXIL_r_hold"),
 

@@ -52,12 +52,7 @@ async def test_contiguous_strobes(dut: SimHandleBase):
     assert n_patterns == bb * (bb + 1) // 2
 
 
-# RTL limitation, umi/adapters/axil2umi/rtl/axil2umi.v lines 148-164 and
-# 233-234: the adapter only takes popcount(wstrb) and the first strobed lane,
-# and sends one contiguous REQ_WR of popcount bytes from that lane. A sparse
-# WSTRB (holes between strobed lanes) writes the unstrobed bytes in the holes
-# and drops the strobed bytes past them. AXI-Lite allows any WSTRB pattern.
-@cocotb.test(timeout_time=1, timeout_unit="ms", expect_fail=True)
+@cocotb.test(timeout_time=1, timeout_unit="ms")
 async def test_sparse_strobes(dut: SimHandleBase):
     """Sparse WSTRB patterns write exactly the strobed bytes."""
     env = AXIL2UMIEnv(dut)
@@ -69,11 +64,7 @@ async def test_sparse_strobes(dut: SimHandleBase):
         assert got == expected, f"wstrb 0x{strb:02x}: memory {got.hex()}, expected {expected.hex()}"
 
 
-# RTL bug, umi/adapters/axil2umi/rtl/axil2umi.v line 234: with WSTRB=0 the
-# LEN is popcount-1 = 0-1 = 255, so the adapter sends REQ_WR SIZE=0 LEN=255
-# (256 bytes, more than the data bus carries) and the device writes the bus
-# data at AWADDR. AXI allows WSTRB=0: the write must change no byte.
-@cocotb.test(timeout_time=1, timeout_unit="ms", expect_fail=True)
+@cocotb.test(timeout_time=1, timeout_unit="ms")
 async def test_zero_strobe(dut: SimHandleBase):
     """WSTRB=0 completes with OKAY and leaves memory unchanged."""
     env = AXIL2UMIEnv(dut)
@@ -87,12 +78,7 @@ async def test_zero_strobe(dut: SimHandleBase):
     assert got == expected, f"wstrb 0: memory {got.hex()}, expected {expected.hex()}"
 
 
-# RTL bug, umi/adapters/axil2umi/rtl/axil2umi.v line 263: dstaddr is
-# AWADDR + first strobed lane. AXI byte lanes are fixed by the bus (lane i
-# carries the byte at the word address + i), so an unaligned AWADDR counts
-# the lane offset twice. cocotbext-axi AxiLiteMaster puts the unaligned
-# start address on AWADDR of the first beat of a sub-word write.
-@cocotb.test(timeout_time=1, timeout_unit="ms", expect_fail=True)
+@cocotb.test(timeout_time=1, timeout_unit="ms")
 async def test_unaligned_write(dut: SimHandleBase):
     """Sub-word writes at unaligned AWADDR land at the AWADDR byte."""
     env = AXIL2UMIEnv(dut)
@@ -112,12 +98,7 @@ async def test_unaligned_write(dut: SimHandleBase):
         )
 
 
-# RTL bug, umi/adapters/axil2umi/rtl/axil2umi.v lines 235, 264 and 305: a read
-# sends dstaddr=ARADDR, LEN=bus bytes-1 and returns the UMI data on RDATA
-# lane 0. For an unaligned ARADDR the byte at ARADDR must be on lane
-# ARADDR % bus bytes, so the data comes back shifted (and from the wrong
-# addresses).
-@cocotb.test(timeout_time=1, timeout_unit="ms", expect_fail=True)
+@cocotb.test(timeout_time=1, timeout_unit="ms")
 async def test_unaligned_read(dut: SimHandleBase):
     """Sub-word reads at unaligned ARADDR return the bytes at ARADDR."""
     env = AXIL2UMIEnv(dut)

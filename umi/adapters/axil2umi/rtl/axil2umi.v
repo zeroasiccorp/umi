@@ -18,6 +18,16 @@
  * Documentation:
  * - AXI4-Lite to UMI converter
  *
+ * - Both directions address the bus aligned word: data lane k is byte
+ *   (ADDR aligned down to DW/8) + k, as in AXI.
+ *
+ * - UMI has no byte mask, so a write becomes one UMI write (SIZE=0) per
+ *   contiguous run of WSTRB bits, lowest run first, one outstanding at
+ *   a time. B is sent when all runs are answered and carries the worst
+ *   UMI error. A write with WSTRB=0 sends no UMI request; B is OKAY.
+ *
+ * - A read is one UMI read of the whole aligned word.
+ *
  ******************************************************************************/
 
 `default_nettype wire
@@ -83,6 +93,11 @@ module axil2umi #(
     wire [4:0]      umi_req_cmd_opcode;
     wire [7:0]      umi_req_cmd_len;
     wire [1:0]      umi_req_cmd_prot;
+    wire [4:0]      umi_resp_cmd_opcode;
+    wire [2:0]      umi_resp_cmd_size;
+    wire [7:0]      umi_resp_cmd_len;
+    wire            umi_resp_cmd_eom;
+    wire [1:0]      umi_resp_cmd_err;
 
     wire    reset_done;
 
@@ -135,56 +150,59 @@ module axil2umi #(
             axi_awvalid_r   <= 1'b0;
         else if (axi_awvalid & axi_awready)
             axi_awvalid_r   <= 1'b1;
-        else if (uhost_req_valid & uhost_req_ready & (umi_req_cmd_opcode == UMI_REQ_WRITE))
+        else if (axi_bvalid & axi_bready)
             axi_awvalid_r   <= 1'b0;
-    end
-
-    // Write data prep
-    integer             i;
-    reg  [CTRWIDTH-1:0]  axi_wstrb_ctr;
-    reg  [(DW/8)-1:0]   axi_wstrb_cml_one;
-    reg  [DWLOG-1:0]    axi_wdata_byte_shift;
-
-    always @* begin
-        axi_wstrb_ctr = {CTRWIDTH{1'b0}};
-        for (i = 0; i < (DW/8); i = i + 1) begin
-            axi_wstrb_ctr = axi_wstrb_ctr + {{(CTRWIDTH-1){1'b0}}, axi_wstrb[i]};
-        end
-
-        axi_wstrb_cml_one[0] = axi_wstrb[0];
-        for (i = 1; i < (DW/8); i = i + 1) begin
-            axi_wstrb_cml_one[i] = axi_wstrb[i] | axi_wstrb_cml_one[i-1];
-        end
-
-        axi_wdata_byte_shift = {(DWLOG){1'b0}};
-        for (i = 1; i < (DW/8); i = i + 1) begin
-            if (axi_wstrb[i] & !axi_wstrb_cml_one[i-1])
-                axi_wdata_byte_shift = axi_wdata_byte_shift | i[DWLOG-1:0];
-        end
     end
 
     assign axi_awready = !(write_in_flight | read_in_flight) & reset_done;
 
-    // Write data
+    // Write data: one UMI write per contiguous run of strobe bits.
+    // WDATA lane k is byte (AWADDR aligned down to DW/8) + k, as in
+    // AXI. UMI has no byte mask, so the strobe is sent as runs, lowest
+    // first; a zero strobe sends nothing.
+    integer             i;
+    reg                 run_open;
+    reg  [DWLOG-1:0]    run_start;
+    reg  [CTRWIDTH-1:0] run_len;
+    reg  [(DW/8)-1:0]   run_mask;
     reg  [DW-1:0]       axi_wdata_r;
-    reg  [(DW/8)-1:0]   axi_wstrb_r;
-    reg  [CTRWIDTH-1:0]  axi_wstrb_ctr_r;
-    reg  [AW-1:0]       axi_addr_offset;
+    reg  [(DW/8)-1:0]   wstrb_left;
     reg                 axi_wvalid_r;
+    reg                 wait_resp;
+    reg  [1:0]          werr;
+    wire                write_req_beat;
+    wire                write_resp_beat;
+
+    // lowest contiguous run of the strobe bits still to send
+    always @* begin
+        run_start = {DWLOG{1'b0}};
+        for (i = (DW/8)-1; i >= 0; i = i - 1)
+            if (wstrb_left[i])
+                run_start = i[DWLOG-1:0];
+        run_open = 1'b1;
+        run_len  = {CTRWIDTH{1'b0}};
+        run_mask = {(DW/8){1'b0}};
+        for (i = 0; i < (DW/8); i = i + 1)
+            if (i >= run_start)
+                if (run_open & wstrb_left[i]) begin
+                    run_mask[i] = 1'b1;
+                    run_len = run_len + 1'b1;
+                end
+                else
+                    run_open = 1'b0;
+    end
 
     always @(posedge clk or negedge nreset) begin
         if (~nreset) begin
             axi_wdata_r     <= 'b0;
-            axi_wstrb_r     <= 'b0;
-            axi_wstrb_ctr_r <= 'b0;
-            axi_addr_offset <= 'b0;
+            wstrb_left      <= 'b0;
         end
         else if (axi_wvalid & axi_wready) begin
-            axi_wdata_r     <= axi_wdata >> ({{3{1'b0}}, axi_wdata_byte_shift} << 3);
-            axi_wstrb_r     <= axi_wstrb;
-            axi_wstrb_ctr_r <= axi_wstrb_ctr;
-            axi_addr_offset <= {{(AW-DWLOG){1'b0}}, axi_wdata_byte_shift};
+            axi_wdata_r     <= axi_wdata;
+            wstrb_left      <= axi_wstrb;
         end
+        else if (write_req_beat)
+            wstrb_left      <= wstrb_left & ~run_mask;
     end
 
     always @(posedge clk or negedge nreset) begin
@@ -192,8 +210,26 @@ module axil2umi #(
             axi_wvalid_r    <= 1'b0;
         else if (axi_wvalid & axi_wready)
             axi_wvalid_r    <= 1'b1;
-        else if (uhost_req_valid & uhost_req_ready & (umi_req_cmd_opcode == UMI_REQ_WRITE))
+        else if (axi_bvalid & axi_bready)
             axi_wvalid_r    <= 1'b0;
+    end
+
+    // one UMI write outstanding at a time; B carries the worst error
+    always @(posedge clk or negedge nreset) begin
+        if (~nreset) begin
+            wait_resp       <= 1'b0;
+            werr            <= 2'b00;
+        end
+        else begin
+            if (axi_wvalid & axi_wready)
+                werr        <= 2'b00;
+            else if (write_resp_beat & (umi_resp_cmd_err > werr))
+                werr        <= umi_resp_cmd_err;
+            if (write_req_beat)
+                wait_resp   <= 1'b1;
+            else if (write_resp_beat)
+                wait_resp   <= 1'b0;
+        end
     end
 
     assign axi_wready  = axi_awvalid_r & !axi_wvalid_r & reset_done;
@@ -231,7 +267,7 @@ module axil2umi #(
                                 UMI_REQ_WRITE :
                                 UMI_REQ_READ;
     assign umi_req_cmd_len    = write_in_flight ?
-                                {{(8-CTRWIDTH){1'b0}}, axi_wstrb_ctr_r} - 8'd1 :
+                                {{(8-CTRWIDTH){1'b0}}, run_len} - 8'd1 :
                                 ((DW/8)-1);
     assign umi_req_cmd_prot   = write_in_flight ?
                                 axi_awprot_r[1:0] :
@@ -259,21 +295,22 @@ module axil2umi #(
 
     wire [23:0] chip_address = {{(24-IDW){1'b0}}, chipid};
 
+    // both directions address the bus aligned word, lanes in place
     assign uhost_req_dstaddr = write_in_flight ?
-                               (axi_awaddr_r + axi_addr_offset) :
-                               axi_araddr_r;
+                               ({axi_awaddr_r[AW-1:DWLOG], {DWLOG{1'b0}}} +
+                                {{(AW-DWLOG){1'b0}}, run_start}) :
+                               {axi_araddr_r[AW-1:DWLOG], {DWLOG{1'b0}}};
     assign uhost_req_srcaddr = {chip_address, local_routing, 24'b0};
-    assign uhost_req_data    = axi_wdata_r;
+    assign uhost_req_data    = axi_wdata_r >> {run_start, 3'b000};
     assign uhost_req_valid   = write_in_flight ?
-                               (axi_awvalid_r & axi_wvalid_r & reset_done) :
+                               (axi_awvalid_r & axi_wvalid_r & ~wait_resp &
+                                (|wstrb_left) & reset_done) :
                                (axi_arvalid_r & reset_done);
 
+    assign write_req_beat  = write_in_flight & uhost_req_valid &
+                             uhost_req_ready;
+
     // UMI response
-    wire [4:0]  umi_resp_cmd_opcode;
-    wire [2:0]  umi_resp_cmd_size;
-    wire [7:0]  umi_resp_cmd_len;
-    wire        umi_resp_cmd_eom;
-    wire [1:0]  umi_resp_cmd_err;
 
     umi_unpack #(
         .CW     (CW)
@@ -298,8 +335,12 @@ module axil2umi #(
     );
 
     assign uhost_resp_ready = write_in_flight ?
-                              (axi_bready & reset_done) :
+                              (wait_resp & reset_done) :
                               (axi_rready & reset_done);
+
+    assign write_resp_beat = write_in_flight & wait_resp &
+                             uhost_resp_valid &
+                             (umi_resp_cmd_opcode == UMI_RESP_WRITE);
 
     // Read response
     assign axi_rdata  = uhost_resp_data;
@@ -309,11 +350,9 @@ module axil2umi #(
                         (umi_resp_cmd_opcode == UMI_RESP_READ) &
                         reset_done;
 
-    // Write response
-    assign axi_bresp  = umi_resp_cmd_err;
-    assign axi_bvalid = write_in_flight &
-                        uhost_resp_valid &
-                        (umi_resp_cmd_opcode == UMI_RESP_WRITE) &
-                        reset_done;
+    // Write response: all runs sent and answered (none for a zero strobe)
+    assign axi_bresp  = werr;
+    assign axi_bvalid = write_in_flight & axi_awvalid_r & axi_wvalid_r &
+                        ~(|wstrb_left) & ~wait_resp & reset_done;
 
 endmodule
