@@ -10,7 +10,7 @@ from switchboard import UmiTxRx
 UMI_REQ_ATOMICCAS = 9   # umi_messages.vh
 
 
-def test_mem_agent(sumi_dut, apply_atomic, random_seed, sb_umi_valid_mode, sb_umi_ready_mode):
+def test_memagent(sumi_dut, apply_atomic, random_seed, sb_umi_valid_mode, sb_umi_ready_mode):
 
     np.random.seed(random_seed)
 

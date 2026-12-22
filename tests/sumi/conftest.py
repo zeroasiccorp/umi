@@ -67,10 +67,11 @@ def sumi_dut(build_dir, request):
         '--rdymode': dict(type=int, default=1, help='Ready mode'),
     }
 
-    # Add testbench
+    # Add testbench: test_<name>.py runs umi_<name>/testbench/testbench_<name>.sv
     test_file_name = Path(request.fspath).stem
     assert (test_file_name[:5] == 'test_'), "Test file name must start with test_"
-    testbench_path = f'../../umi/sumi/testbench/testbench_{test_file_name[5:]}.sv'
+    name = test_file_name[5:]
+    testbench_path = f'../../umi/sumi/umi_{name}/testbench/testbench_{name}.sv'
 
     dut = SbDut(
         fileset="verilator",
