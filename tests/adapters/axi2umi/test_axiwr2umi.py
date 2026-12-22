@@ -299,6 +299,86 @@ async def fixed_burst_test(
 
 @cocotb.test(timeout_time=10, timeout_unit="ms")
 @cocotb.parametrize(
+    resp_valid_gen=[None, generators.random_toggle_generator()],
+    req_ready_gen=[None, generators.random_toggle_generator()],
+    test_n_writes=[int(50 * float(os.getenv("RAND_TEST_LEN_SCALER", default=1)))]
+)
+async def narrow_burst_test(
+    dut,
+    test_n_writes=10,
+    resp_valid_gen=None,
+    req_ready_gen=None
+):
+    """Test INCR bursts with AWSIZE smaller than the data bus."""
+
+    ####################################
+    # Setup test
+    ####################################
+
+    Clock(dut.clk, 1, unit="ns").start()
+
+    env = Env(dut)
+    await env.setup()
+
+    # Create SUMI monitor for UMI request channel
+    sumi_req_monitor = SumiMonitor(entity=dut, name="uhost_req", clock=dut.clk)
+
+    # Drive UMI request ready signal
+    if req_ready_gen is None:
+        dut.uhost_req_ready.value = 1
+    else:
+        BitDriver(signal=dut.uhost_req_ready, clk=dut.clk).start(generator=req_ready_gen)
+
+    # Create SUMI driver for UMI response channel
+    sumi_resp_driver = SumiDriver(
+        entity=dut, name="uhost_resp", clock=dut.clk, valid_generator=resp_valid_gen
+    )
+
+    # Create UMI memory device
+    umi_memory = UmiMemoryDevice(
+        monitor=sumi_req_monitor, driver=sumi_resp_driver, log=dut._log
+    )
+
+    ####################################
+    # Run test
+    ####################################
+
+    bus_size = int(dut.DW.value) // 8
+    max_size = bus_size.bit_length() - 1
+
+    for i in range(test_n_writes):
+        size = random.randint(0, max_size - 1)
+        test_addr, test_data = env.random_write_params(max_write_size=64)
+
+        # Bytes around the write must keep their old value
+        window_addr = (test_addr // bus_size) * bus_size
+        window_len = -(-(test_addr + len(test_data)) // bus_size) * bus_size - window_addr
+        expected = bytearray(random.randbytes(window_len))
+        umi_memory.write(window_addr, bytes(expected))
+        offset = test_addr - window_addr
+        expected[offset:offset + len(test_data)] = test_data
+
+        dut._log.info(
+            f"Write {i+1}/{test_n_writes}: {len(test_data)} bytes to 0x{test_addr:08x}, AWSIZE={size}"
+        )
+        resp = await env.axi_master.write(test_addr, test_data, size=size)
+
+        # Verify OKAY response
+        assert resp.resp == AxiResp.OKAY, f"Write {i+1} expected OKAY, got {resp.resp}"
+
+        # Verify data in memory
+        read_back = umi_memory.read(window_addr, window_len)
+        assert read_back == bytes(expected), (
+            f"Write {i+1} data mismatch at 0x{window_addr:08x}: "
+            f"expected {bytes(expected).hex()}, got {read_back.hex()}"
+        )
+
+    dut._log.info(f"All {test_n_writes} narrow burst writes verified successfully")
+    await ClockCycles(dut.clk, 10)
+
+
+@cocotb.test(timeout_time=10, timeout_unit="ms")
+@cocotb.parametrize(
     error_rate=[0.5, 1.0],
     error_code=[2, 3],
     resp_valid_gen=[None, generators.random_toggle_generator()],

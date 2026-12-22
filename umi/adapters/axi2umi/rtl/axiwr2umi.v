@@ -283,7 +283,7 @@ module axiwr2umi #(
   assign bytes_per_beat[AW-1:0] = {{(AW-8){1'b0}}, (8'd1 << aw_size[2:0])};
   always @(posedge clk)
     if (aw_fire)
-      dst_addr[AW-1:0] <= {s_axi_awaddr[AW-1:STRB_LOG2], {STRB_LOG2{1'b0}}};
+      dst_addr[AW-1:0] <= s_axi_awaddr[AW-1:0];
     else if (w_fire && (aw_burst == AXI_BURST_INCR))
       dst_addr[AW-1:0] <= dst_addr[AW-1:0] + bytes_per_beat[AW-1:0];
 
@@ -323,8 +323,8 @@ module axiwr2umi #(
   );
 
   assign uhost_req_srcaddr[AW-1:0] = {hostaddr[AW-1:DW/8], s_axi_wstrb[DW/8-1:0]};
-  // Offset destination address to the first active strobe byte
-  assign uhost_req_dstaddr[AW-1:0] = dst_addr[AW-1:0] + {{(AW-STRB_LOG2-1){1'b0}}, right_most_strb_bit_index[STRB_LOG2:0]};
+  // Offset bus-aligned destination address to the first active strobe byte
+  assign uhost_req_dstaddr[AW-1:0] = {dst_addr[AW-1:STRB_LOG2], {STRB_LOG2{1'b0}}} + {{(AW-STRB_LOG2-1){1'b0}}, right_most_strb_bit_index[STRB_LOG2:0]};
 
   /* Right-shift data to align the first active strobe byte to bit 0
    * uhost_req_data = s_axis_wdata >> (right_most_strb_bit_index * 8) */
