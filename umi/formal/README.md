@@ -54,7 +54,6 @@ holding the violating values. Open the row *before* the one the log names.
 | `sumi/fv_umi_endpoint` | `umi_endpoint` | request to memory operation to response for requests of one device access: one memory op per request, the right response kind, back to the requester, and the answers owed are accounted for (split requests: `tests/sumi/test_endpoint_testbench.py`) | 2 | 4 |
 | `sumi/fv_umi_ram` | `umi_ram` | an answer is only offered to a port whose id bit it carries; the response channel's rule 3 failure is pinned (bounded) | 3 | 2 |
 | `sumi/fv_umi_fifoflex` | `umi_fifoflex` | bytes are conserved across a width change at `SPLIT=0` and on the merge arm; `SPLIT=1` is pinned as not conserving them (bounded) | 4 | 3 |
-| `sumi/fv_umi_switch` | `umi_switch` | the output handshake on every port, with the ready merge active across one and two outputs (bounded) | 4 | 1 |
 | `sumi/fv_umi_cmd` | `umi_cmd_checker` | CMD-word legality: the checker's assume face and assert face agree | 6 | 11 |
 | `sumi/fv_umi_txn` | `umi_txn_checker` | response-side transaction / framing against a perfect in-order responder | 5 | 8 |
 | `sumi/fv_umi_frame` | `umi_frame_checker` | intra-message framing on a single channel, the request side included: the checker's assume face and assert face agree | 3 | 7 |
@@ -67,7 +66,7 @@ holding the violating values. Open the row *before* the one the log names.
 | `adapters/fv_umi_address_remap` | `umi_address_remap` | local traffic leaves its address untouched, only DSTADDR may change, and the output channel keeps the handshake (unbounded) | 3 | 3 |
 | `adapters/fv_umi_data_aggregator` | `umi_data_aggregator` | a merged output carries the address of the first beat that went into it, and the output channel keeps the handshake. Byte conservation is not asserted -- see the harness header (bounded) | 2 | 2 |
 
-134 green rows and 131 fault rows, 265 in all, over 30 harnesses.
+130 green rows and 130 fault rows, 260 in all, over 29 harnesses.
 `fifo:identity` is marked `formal_deep`: it runs in the scheduled
 Formal Deep workflow, not on pull requests.
 
@@ -124,10 +123,8 @@ Per-proof limits are in each harness header. The ones that apply broadly:
   upstream default cannot move it. Three `fv_umi_buffer` rows run `abc pdr`
   instead -- the two identity proofs and the fault row that convicts them --
   because k-induction cannot close payload identity at all. In place of
-  independent corroboration there is the fault matrix: 134 rows that each
+  independent corroboration there is the fault matrix: 130 rows that each
   inject a bug and must each still produce a counterexample.
-* **One block is not exported.** `umi_switch` is deliberately kept out of
-  `umi.sumi`, so `fv_umi_switch` imports it directly.
 * **LUMI has no proofs here**, and neither does any data width above the
   per-harness value in the table above.
 
