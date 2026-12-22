@@ -69,7 +69,6 @@ module testbench #(
     wire            umi_dut2tx_valid;
     wire [CW-1:0]   umi_dut2tx_cmd;
     wire [AW-1:0]   umi_dut2tx_dstaddr;
-    wire [AW-1:0]   umi_dut2tx_srcaddr;
     wire [IDW-1:0]  umi_dut2tx_data;
     wire            umi_dut2tx_ready;
 
@@ -114,7 +113,6 @@ module testbench #(
         .udev_resp_valid    (umi_dut2tx_valid),
         .udev_resp_cmd      (umi_dut2tx_cmd),
         .udev_resp_dstaddr  (umi_dut2tx_dstaddr),
-        .udev_resp_srcaddr  (umi_dut2tx_srcaddr),
         .udev_resp_data     (umi_dut2tx_data),
         .udev_resp_ready    (umi_dut2tx_ready)
     );
@@ -140,7 +138,7 @@ module testbench #(
         .valid      (umi_dut2tx_valid),
         .cmd        (umi_dut2tx_cmd),
         .dstaddr    (umi_dut2tx_dstaddr),
-        .srcaddr    (umi_dut2tx_srcaddr),
+        .srcaddr    ({AW{1'b0}}),
         .data       ({128'd0, umi_dut2tx_data[127:0]}),
         .ready      (umi_dut2tx_ready)
     );

@@ -135,7 +135,6 @@ module axi2umi #(
   input                 uhost_resp_valid,
   input  [CW-1:0]       uhost_resp_cmd,
   input  [AW-1:0]       uhost_resp_dstaddr,
-  input  [AW-1:0]       uhost_resp_srcaddr,
   input  [DW-1:0]       uhost_resp_data,
   output                uhost_resp_ready
 );
@@ -158,7 +157,6 @@ module axi2umi #(
   wire              wr_umi_resp_valid;
   wire [CW-1:0]     wr_umi_resp_cmd;
   wire [AW-1:0]     wr_umi_resp_dstaddr;
-  wire [AW-1:0]     wr_umi_resp_srcaddr;
   wire [DW-1:0]     wr_umi_resp_data;
   wire              wr_umi_resp_ready;
 
@@ -174,7 +172,6 @@ module axi2umi #(
   wire              rd_umi_resp_valid;
   wire [CW-1:0]     rd_umi_resp_cmd;
   wire [AW-1:0]     rd_umi_resp_dstaddr;
-  wire [AW-1:0]     rd_umi_resp_srcaddr;
   wire [DW-1:0]     rd_umi_resp_data;
   wire              rd_umi_resp_ready;
 
@@ -182,7 +179,6 @@ module axi2umi #(
   wire              umi_resp_drop_valid;
   wire [CW-1:0]     umi_resp_drop_cmd;
   wire [AW-1:0]     umi_resp_drop_dstaddr;
-  wire [AW-1:0]     umi_resp_drop_srcaddr;
   wire [DW-1:0]     umi_resp_drop_data;
   wire              umi_resp_drop_ready;
 
@@ -237,7 +233,6 @@ module axi2umi #(
     .uhost_resp_valid   (wr_umi_resp_valid),
     .uhost_resp_cmd     (wr_umi_resp_cmd),
     .uhost_resp_dstaddr (wr_umi_resp_dstaddr),
-    .uhost_resp_srcaddr (wr_umi_resp_srcaddr),
     .uhost_resp_data    (wr_umi_resp_data),
     .uhost_resp_ready   (wr_umi_resp_ready)
   );
@@ -285,7 +280,6 @@ module axi2umi #(
     .uhost_resp_valid     (rd_umi_resp_valid),
     .uhost_resp_cmd       (rd_umi_resp_cmd),
     .uhost_resp_dstaddr   (rd_umi_resp_dstaddr),
-    .uhost_resp_srcaddr   (rd_umi_resp_srcaddr),
     .uhost_resp_data      (rd_umi_resp_data),
     .uhost_resp_ready     (rd_umi_resp_ready)
   );
@@ -344,14 +338,14 @@ module axi2umi #(
     .umi_in_valid   (uhost_resp_valid),
     .umi_in_cmd     (uhost_resp_cmd),
     .umi_in_dstaddr (uhost_resp_dstaddr),
-    .umi_in_srcaddr (uhost_resp_srcaddr),
+    .umi_in_srcaddr ({AW{1'b0}}),
     .umi_in_data    (uhost_resp_data),
     .umi_in_ready   (uhost_resp_ready),
     // Outgoing UMI (concatenated: {DROP, RD, WR})
     .umi_out_valid  ({umi_resp_drop_valid,    rd_umi_resp_valid,    wr_umi_resp_valid}),
     .umi_out_cmd    ({umi_resp_drop_cmd,      rd_umi_resp_cmd,      wr_umi_resp_cmd}),
     .umi_out_dstaddr({umi_resp_drop_dstaddr,  rd_umi_resp_dstaddr,  wr_umi_resp_dstaddr}),
-    .umi_out_srcaddr({umi_resp_drop_srcaddr,  rd_umi_resp_srcaddr,  wr_umi_resp_srcaddr}),
+    .umi_out_srcaddr(),
     .umi_out_data   ({umi_resp_drop_data,     rd_umi_resp_data,     wr_umi_resp_data}),
     .umi_out_ready  ({umi_resp_drop_ready,    rd_umi_resp_ready,    wr_umi_resp_ready})
   );

@@ -119,7 +119,6 @@ module axird2umi #(
   input                 uhost_resp_valid,
   input  [CW-1:0]       uhost_resp_cmd,
   input  [AW-1:0]       uhost_resp_dstaddr,
-  input  [AW-1:0]       uhost_resp_srcaddr,
   input  [DW-1:0]       uhost_resp_data,
   output                uhost_resp_ready
 );

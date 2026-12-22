@@ -92,7 +92,6 @@ module tb_axilite2umi #(
     wire            uhost_resp_valid;
     wire [CW-1:0]   uhost_resp_cmd;
     wire [AW-1:0]   uhost_resp_dstaddr;
-    wire [AW-1:0]   uhost_resp_srcaddr;
     wire [DW-1:0]   uhost_resp_data;
     wire            uhost_resp_ready;
 
@@ -148,7 +147,6 @@ module tb_axilite2umi #(
         .uhost_resp_valid   (uhost_resp_valid),
         .uhost_resp_cmd     (uhost_resp_cmd),
         .uhost_resp_dstaddr (uhost_resp_dstaddr),
-        .uhost_resp_srcaddr (uhost_resp_srcaddr),
         .uhost_resp_data    (uhost_resp_data),
         .uhost_resp_ready   (uhost_resp_ready)
     );
@@ -172,7 +170,6 @@ module tb_axilite2umi #(
         .udev_resp_valid    (uhost_resp_valid),
         .udev_resp_cmd      (uhost_resp_cmd),
         .udev_resp_dstaddr  (uhost_resp_dstaddr),
-        .udev_resp_srcaddr  (uhost_resp_srcaddr),
         .udev_resp_data     (uhost_resp_data),
         .udev_resp_ready    (uhost_resp_ready)
     );

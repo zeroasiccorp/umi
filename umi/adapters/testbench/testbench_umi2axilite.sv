@@ -67,7 +67,6 @@ module testbench (
     wire            umi_resp_valid;
     wire [CW-1:0]   umi_resp_cmd;
     wire [AW-1:0]   umi_resp_dstaddr;
-    wire [AW-1:0]   umi_resp_srcaddr;
     wire [DW-1:0]   umi_resp_data;
     wire            umi_resp_ready;
 
@@ -79,7 +78,7 @@ module testbench (
         .valid              (umi_resp_valid),
         .cmd                (umi_resp_cmd),
         .dstaddr            (umi_resp_dstaddr),
-        .srcaddr            (umi_resp_srcaddr),
+        .srcaddr            ({AW{1'b0}}),
         .data               (umi_resp_data),
         .ready              (umi_resp_ready)
     );
@@ -119,7 +118,6 @@ module testbench (
     wire                umi_mem_resp_valid;
     wire [CW-1:0]       umi_mem_resp_cmd;
     wire [AW-1:0]       umi_mem_resp_dstaddr;
-    wire [AW-1:0]       umi_mem_resp_srcaddr;
     wire [DW-1:0]       umi_mem_resp_data;
     wire                umi_mem_resp_ready;
 
@@ -143,7 +141,6 @@ module testbench (
         .udev_resp_valid    (umi_resp_valid),
         .udev_resp_cmd      (umi_resp_cmd),
         .udev_resp_dstaddr  (umi_resp_dstaddr),
-        .udev_resp_srcaddr  (umi_resp_srcaddr),
         .udev_resp_data     (umi_resp_data),
         .udev_resp_ready    (umi_resp_ready),
 
@@ -226,7 +223,6 @@ module testbench (
         .uhost_resp_valid   (umi_mem_resp_valid),
         .uhost_resp_cmd     (umi_mem_resp_cmd),
         .uhost_resp_dstaddr (umi_mem_resp_dstaddr),
-        .uhost_resp_srcaddr (umi_mem_resp_srcaddr),
         .uhost_resp_data    (umi_mem_resp_data),
         .uhost_resp_ready   (umi_mem_resp_ready)
     );
@@ -255,7 +251,6 @@ module testbench (
         .udev_resp_valid    (umi_mem_resp_valid),
         .udev_resp_cmd      (umi_mem_resp_cmd),
         .udev_resp_dstaddr  (umi_mem_resp_dstaddr),
-        .udev_resp_srcaddr  (umi_mem_resp_srcaddr),
         .udev_resp_data     (umi_mem_resp_data),
         .udev_resp_ready    (umi_mem_resp_ready)
     );

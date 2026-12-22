@@ -98,7 +98,6 @@ module tb_tl2umi_np #(
     wire            uhost_resp_valid;
     wire [CW-1:0]   uhost_resp_cmd;
     wire [AW-1:0]   uhost_resp_dstaddr;
-    wire [AW-1:0]   uhost_resp_srcaddr;
     wire [DW-1:0]   uhost_resp_data;
     wire            uhost_resp_ready;
 
@@ -149,7 +148,6 @@ module tb_tl2umi_np #(
         .uhost_resp_valid   (uhost_resp_valid),
         .uhost_resp_cmd     (uhost_resp_cmd),
         .uhost_resp_dstaddr (uhost_resp_dstaddr),
-        .uhost_resp_srcaddr (uhost_resp_srcaddr),
         .uhost_resp_data    (uhost_resp_data),
         .uhost_resp_ready   (uhost_resp_ready)
     );
@@ -173,7 +171,6 @@ module tb_tl2umi_np #(
         .udev_resp_valid    (uhost_resp_valid),
         .udev_resp_cmd      (uhost_resp_cmd),
         .udev_resp_dstaddr  (uhost_resp_dstaddr),
-        .udev_resp_srcaddr  (uhost_resp_srcaddr),
         .udev_resp_data     (uhost_resp_data),
         .udev_resp_ready    (uhost_resp_ready)
     );
@@ -217,7 +214,6 @@ module tb_tl2umi_np #(
         uhost_resp_valid    = 1'b1;
         uhost_resp_cmd      = 32'h00003F02;
         uhost_resp_dstaddr  = 64'h0000000007150000;
-        uhost_resp_srcaddr  = 64'hDEADBEEF;
         uhost_resp_data     = $random;
         if (!uhost_resp_ready) @(posedge uhost_resp_ready);
         @(negedge clk);
@@ -227,7 +223,6 @@ module tb_tl2umi_np #(
         uhost_resp_valid    = 1'b1;
         uhost_resp_cmd      = 32'h00403F02;
         uhost_resp_dstaddr  = 64'h0000000007150000 + 64;
-        uhost_resp_srcaddr  = 64'hDEADBEEF + 64;
         if (!uhost_resp_ready) @(posedge uhost_resp_ready);
         @(negedge clk);
         @(negedge clk);

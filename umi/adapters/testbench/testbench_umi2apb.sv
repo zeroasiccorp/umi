@@ -58,7 +58,6 @@ module testbench (
     wire                udev_resp_valid;
     wire [CW-1:0]       udev_resp_cmd;
     wire [AW-1:0]       udev_resp_dstaddr;
-    wire [AW-1:0]       udev_resp_srcaddr;
     wire [DW-1:0]       udev_resp_data;
     wire                udev_resp_ready;
 
@@ -95,7 +94,6 @@ module testbench (
         .udev_resp_valid    (udev_resp_valid),
         .udev_resp_cmd      (udev_resp_cmd),
         .udev_resp_dstaddr  (udev_resp_dstaddr),
-        .udev_resp_srcaddr  (udev_resp_srcaddr),
         .udev_resp_data     (udev_resp_data[RW-1:0]),
         .udev_resp_ready    (udev_resp_ready),
 
@@ -167,7 +165,7 @@ module testbench (
         .valid      (udev_resp_valid),
         .cmd        (udev_resp_cmd[CW-1:0]),
         .dstaddr    (udev_resp_dstaddr[AW-1:0]),
-        .srcaddr    (udev_resp_srcaddr[AW-1:0]),
+        .srcaddr    ({AW{1'b0}}),
         .data       (udev_resp_data[DW-1:0]),
         .ready      (udev_resp_ready)
     );
