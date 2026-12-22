@@ -18,8 +18,9 @@
  * Documentation:
  *
  * This module converts AXI4 Full write transactions to UMI write requests.
- * Each AXI write beat is converted to a UMI REQ_WRITE transaction, with
- * a UMI RESP_WRITE expected for each beat before proceeding to the next.
+ * Each contiguous run of active strobe bytes in an AXI write beat is
+ * converted to a UMI REQ_WRITE transaction, with a UMI RESP_WRITE expected
+ * for each request before proceeding to the next.
  *
  * Parameters:
  *   CW  - UMI command width (default 32)
@@ -39,8 +40,8 @@
  *   - Burst types: FIXED (all beats to same address), INCR (incrementing)
  *   - Variable burst lengths (1-256 beats via AWLEN)
  *   - Variable transfer sizes (via AWSIZE)
- *   - Contiguous write strobes, including non-LSB-aligned (address and data
- *     are adjusted to the first active strobe byte)
+ *   - Write strobes, including non-LSB-aligned and non-contiguous (address
+ *     and data are adjusted to the first byte of each strobe run)
  *   - AWPROT[1:0] mapped to UMI PROT field
  *   - AWQOS[3:0] mapped to UMI QOS field
  *   - AXI ID pass-through (AWID -> BID)
@@ -52,7 +53,6 @@
  *   - AWPROT[2] (instruction/data) - only AWPROT[1:0] used
  *   - Out-of-order transaction completion
  *   - Write interleaving (s_axi_wid is ignored, transactions are in-order)
- *   - Non-contiguous write strobes (strobes must be contiguous)
  *
  * Error Handling:
  *   - UMI response errors (ERR field != 0) propagate to AXI BRESP
@@ -60,8 +60,9 @@
  *   - Errors are latched across burst beats; last error latched is reported.
  *
  * Protocol Notes:
- *   - One UMI request per AXI write beat (not per burst)
- *   - Module waits for UMI response before accepting next beat
+ *   - One UMI request per contiguous strobe run of an AXI write beat
+ *     (one per beat when the strobe is contiguous)
+ *   - Module waits for UMI response before sending the next request
  *   - Single outstanding AXI transaction supported (no pipelining)
  *   - UMI cmd.size is always 0; transfer size encoded in cmd.len only
  *     (valid since AXI4 max data width of 128 bytes fits in UMI len field)
@@ -69,8 +70,8 @@
  *     generating a UMI transaction (no request or response for that beat)
  *   - WLAST is not used for flow control; burst completion is determined
  *     solely by counting beats against AWLEN
- *   - For non-LSB-aligned strobes, dstaddr is offset by the index of the
- *     first active strobe byte and data is right-shifted accordingly
+ *   - dstaddr is offset by the index of the first byte of the strobe run
+ *     and data is right-shifted accordingly
  *   - UMI srcaddr lower DW/8 bits carry the raw AXI write strobe value
  *   - EOM is always asserted because empty (all-zero strobe) beats can
  *     appear at any position, making the true last data beat unpredictable
@@ -188,6 +189,8 @@ module axiwr2umi #(
 
   reg [1:0] bresp_err;
 
+  reg [DW/8-1:0] strb_done;
+
   //####################################
   // Wires
   //####################################
@@ -211,6 +214,10 @@ module axiwr2umi #(
 
   wire [1:0] umi_resp_cmd_err;
   wire [4:0] umi_resp_cmd_opcode;
+
+  wire [DW/8-1:0] strb_left;
+  wire [DW/8-1:0] strb_run;
+  wire last_strb_run;
 
   wire [DW/8-1:0] right_most_strb_bit;
   reg [STRB_LOG2:0] right_most_strb_bit_index;
@@ -247,11 +254,26 @@ module axiwr2umi #(
   always @(posedge clk)
     aw_burst[1:0] <= aw_fire ? s_axi_awburst[1:0] : aw_burst[1:0];
 
-  // Figure out transaction length from AXI strobe
+  /* A beat is sent as one UMI write per contiguous run of active strobe
+   * bytes, lowest run first. strb_done marks the runs already sent. */
+  always @(posedge clk)
+    if (aw_fire | w_fire)
+      strb_done[DW/8-1:0] <= {DW/8{1'b0}};
+    else if (umi_req_fire)
+      strb_done[DW/8-1:0] <= strb_done[DW/8-1:0] | strb_run[DW/8-1:0];
+
+  assign strb_left[DW/8-1:0] = s_axi_wstrb[DW/8-1:0] & ~strb_done[DW/8-1:0];
+
+  // Adding the rightmost bit carries through the lowest run and clears it
+  assign strb_run[DW/8-1:0] = strb_left[DW/8-1:0] & ~(strb_left[DW/8-1:0] + right_most_strb_bit[DW/8-1:0]);
+
+  assign last_strb_run = (strb_left[DW/8-1:0] == strb_run[DW/8-1:0]);
+
+  // Figure out transaction length from the strobe run
   always @(*) begin
     w_strb_sum = 0;
     for (i = 0; i < DW/8; i = i + 1)
-      w_strb_sum = w_strb_sum + {{(STRB_LOG2-1){1'b0}}, s_axi_wstrb[i]};
+      w_strb_sum = w_strb_sum + {{(STRB_LOG2-1){1'b0}}, strb_run[i]};
   end
 
   /* UMI does not support byte strobes, so non-LSB-aligned strobes are handled
@@ -259,7 +281,7 @@ module axiwr2umi #(
    * and right-shifting wdata to remove the inactive low bytes. */
 
   // Use n & (~n + 1) bit hack to isolate rightmost active strobe bit
-  assign right_most_strb_bit[DW/8-1:0] = (s_axi_wstrb[DW/8-1:0] & (~s_axi_wstrb[DW/8-1:0] + 1'b1));
+  assign right_most_strb_bit[DW/8-1:0] = (strb_left[DW/8-1:0] & (~strb_left[DW/8-1:0] + 1'b1));
   // Find index of rightmost active strobe bit using priority encoder
   always @(*) begin
     right_most_strb_bit_index[STRB_LOG2:0] = 0;
@@ -279,7 +301,7 @@ module axiwr2umi #(
 
   assign no_axi_beats_left = (axi_beats_left[8:0] == 9'b0);
 
-  // Load destination address when AW fires, increment when UMI req fires (INCR only)
+  // Load destination address when AW fires, increment when W fires (INCR only)
   assign bytes_per_beat[AW-1:0] = {{(AW-8){1'b0}}, (8'd1 << aw_size[2:0])};
   always @(posedge clk)
     if (aw_fire)
@@ -294,7 +316,7 @@ module axiwr2umi #(
   /* Handshake only occurs on UMI req channel in UMI_WRITE
    * state when AXI write interface has data (according to strobe) */
   assign uhost_req_valid = (state == UMI_WRITE) & (~no_axi_beats_left) & s_axi_wvalid & ~empty_wr_beat;
-  assign s_axi_wready    = (state == UMI_WRITE) & (~no_axi_beats_left) & (uhost_req_ready | empty_wr_beat);
+  assign s_axi_wready    = (state == UMI_WRITE) & (~no_axi_beats_left) & ((uhost_req_ready & last_strb_run) | empty_wr_beat);
 
   umi_pack #(
     .CW   (CW)
@@ -365,7 +387,7 @@ module axiwr2umi #(
       IDLE:
         next_state = s_axi_awvalid ? UMI_WRITE : IDLE;
 
-      // UMI_WRITE: Forward AXI write data beat as UMI REQ_WRITE then wait for response.
+      // UMI_WRITE: Forward one strobe run of the AXI write data beat as UMI REQ_WRITE then wait for response.
       UMI_WRITE:
         if (no_axi_beats_left)
           next_state = SEND_B_RESP;

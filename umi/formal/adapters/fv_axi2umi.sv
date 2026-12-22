@@ -80,7 +80,7 @@
  *                     source stability really does carry across into
  *                     README 4.2 rule 3.
  *
- * NOT PROVEN HERE. The write path's beat accounting (axiwr2umi.v:297
+ * NOT PROVEN HERE. The write path's beat accounting (axiwr2umi.v:319
  * onward) is a state machine over WSTRB and burst length; it wants the
  * byte-accounting treatment umi_fifoflex also wants and is not
  * attempted. The address and QOS/PROT mappings are single assigns.

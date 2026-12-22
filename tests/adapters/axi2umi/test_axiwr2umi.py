@@ -14,6 +14,9 @@ from cocotb.triggers import ClockCycles
 from cocotb_bus.drivers import BitDriver
 
 from cocotbext.axi import AxiWriteBus, AxiMasterWrite, AxiResp, AxiBurstType
+from cocotbext.axi.axi_channels import (
+    AxiAWSource, AxiWSource, AxiBSink, AxiAWTransaction, AxiWTransaction
+)
 
 from cocotbext.umi.sumi import SumiCmdType, SumiTransaction
 from cocotbext.umi.drivers.sumi_driver import SumiDriver
@@ -108,8 +111,8 @@ class Env:
         self.axi_master = None
         self.max_addr = (1 << int(self.dut.AW.value)) - 1
 
-    async def setup(self):
-        """Initialize and reset the DUT, create AXI master."""
+    async def setup(self, create_master=True):
+        """Initialize and reset the DUT, create AXI master unless the test drives the channels itself."""
         dut = self.dut
 
         # Initialize config ports
@@ -137,6 +140,9 @@ class Env:
         await ClockCycles(dut.clk, 10)
         dut.nreset.value = 1
         await ClockCycles(dut.clk, 5)
+
+        if not create_master:
+            return
 
         # Create the AXI write master
         axi_write_bus = AxiWriteBus.from_prefix(dut, "s_axi")
@@ -369,6 +375,143 @@ async def error_injection_test(
             ok_count += 1
 
     dut._log.info(f"Completed {test_n_writes} writes: {ok_count} OKAY, {err_count} errors")
+    await ClockCycles(dut.clk, 10)
+
+
+@cocotb.test(timeout_time=10, timeout_unit="ms")
+@cocotb.parametrize(
+    burst=[AxiBurstType.INCR, AxiBurstType.FIXED],
+    error_rate=[0.0, 0.5],
+    resp_valid_gen=[None, generators.random_toggle_generator()],
+    req_ready_gen=[None, generators.random_toggle_generator()],
+    test_n_writes=[int(50 * float(os.getenv("RAND_TEST_LEN_SCALER", default=1)))]
+)
+async def sparse_strobe_test(
+    dut,
+    burst=AxiBurstType.INCR,
+    error_rate=0.0,
+    test_n_writes=10,
+    resp_valid_gen=None,
+    req_ready_gen=None
+):
+    """Test write beats with arbitrary strobes, including non-contiguous."""
+
+    ####################################
+    # Setup test
+    ####################################
+
+    Clock(dut.clk, 1, unit="ns").start()
+
+    env = Env(dut)
+    await env.setup(create_master=False)
+
+    # AxiMasterWrite only produces contiguous strobes, so drive the channels directly
+    axi_write_bus = AxiWriteBus.from_prefix(dut, "s_axi")
+    aw_source = AxiAWSource(axi_write_bus.aw, dut.clk, dut.nreset, reset_active_level=False)
+    w_source = AxiWSource(axi_write_bus.w, dut.clk, dut.nreset, reset_active_level=False)
+    b_sink = AxiBSink(axi_write_bus.b, dut.clk, dut.nreset, reset_active_level=False)
+
+    # Create SUMI monitor for UMI request channel
+    sumi_req_monitor = SumiMonitor(entity=dut, name="uhost_req", clock=dut.clk)
+
+    # Drive UMI request ready signal
+    if req_ready_gen is None:
+        dut.uhost_req_ready.value = 1
+    else:
+        BitDriver(signal=dut.uhost_req_ready, clk=dut.clk).start(generator=req_ready_gen)
+
+    # Create SUMI driver for UMI response channel
+    sumi_resp_driver = SumiDriver(
+        entity=dut, name="uhost_resp", clock=dut.clk, valid_generator=resp_valid_gen
+    )
+
+    # Create error-injecting memory device
+    umi_memory = ErrorInjectingUmiMemoryDevice(
+        monitor=sumi_req_monitor,
+        driver=sumi_resp_driver,
+        log=dut._log,
+        error_rate=error_rate
+    )
+
+    # Count UMI write requests
+    umi_writes = []
+    sumi_req_monitor.add_callback(umi_writes.append)
+
+    ####################################
+    # Run test
+    ####################################
+
+    bus_size = int(dut.DW.value) // 8
+    strb_max = (1 << bus_size) - 1
+    max_beats = 4
+    page_size = 4096
+    expected_umi_writes = 0
+
+    for i in range(test_n_writes):
+        num_beats = random.randint(1, max_beats)
+
+        # Bus-aligned address, burst kept inside one 4KB page
+        test_addr = (
+            random.randint(0, env.max_addr // page_size - 1) * page_size
+            + random.randrange(0, page_size - max_beats * bus_size + 1, bus_size)
+        )
+
+        # Bytes without a strobe must keep their old value
+        mem_size = bus_size if burst == AxiBurstType.FIXED else bus_size * num_beats
+        expected = bytearray(random.randbytes(mem_size))
+        umi_memory.write(test_addr, bytes(expected))
+
+        dut._log.info(f"Write {i+1}/{test_n_writes}: {num_beats} beats to 0x{test_addr:08x}")
+
+        aw = AxiAWTransaction()
+        aw.awid = i & 0xFF
+        aw.awaddr = test_addr
+        aw.awlen = num_beats - 1
+        aw.awsize = bus_size.bit_length() - 1
+        aw.awburst = burst
+        await aw_source.send(aw)
+
+        errors_before = len(umi_memory.injected_errors)
+
+        for beat in range(num_beats):
+            strb = random.choice([random.randint(0, strb_max), 0, strb_max, 0x5 << 4, 0xD])
+            data = random.randbytes(bus_size)
+
+            # One UMI write per contiguous run of strobe bytes
+            expected_umi_writes += bin(strb & ~(strb << 1)).count("1")
+
+            beat_offset = 0 if burst == AxiBurstType.FIXED else beat * bus_size
+            for lane in range(bus_size):
+                if (strb >> lane) & 1:
+                    expected[beat_offset + lane] = data[lane]
+
+            w = AxiWTransaction()
+            w.wdata = int.from_bytes(data, "little")
+            w.wstrb = strb
+            w.wlast = int(beat == num_beats - 1)
+            await w_source.send(w)
+
+        b = await b_sink.recv()
+
+        error_injected = len(umi_memory.injected_errors) > errors_before
+        expected_resp = AxiResp.SLVERR if error_injected else AxiResp.OKAY
+        assert int(b.bresp) == expected_resp, (
+            f"Write {i+1} expected {expected_resp.name}, got {int(b.bresp)}"
+        )
+        assert int(b.bid) == i & 0xFF, f"Write {i+1} expected BID {i & 0xFF}, got {int(b.bid)}"
+
+        assert len(umi_writes) == expected_umi_writes, (
+            f"Write {i+1} expected {expected_umi_writes} UMI writes in total, got {len(umi_writes)}"
+        )
+
+        # Verify data in memory
+        read_back = umi_memory.read(test_addr, mem_size)
+        assert read_back == bytes(expected), (
+            f"Write {i+1} data mismatch at 0x{test_addr:08x}: "
+            f"expected {bytes(expected).hex()}, got {read_back.hex()}"
+        )
+
+    dut._log.info(f"All {test_n_writes} sparse strobe writes verified successfully")
     await ClockCycles(dut.clk, 10)
 
 
