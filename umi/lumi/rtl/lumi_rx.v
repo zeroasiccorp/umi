@@ -49,7 +49,6 @@ module lumi_rx
     // Write/Response
     output [CW-1:0]   umi_resp_out_cmd,
     output [AW-1:0]   umi_resp_out_dstaddr,
-    output [AW-1:0]   umi_resp_out_srcaddr,
     output [DW-1:0]   umi_resp_out_data,  // link data pads
     output            umi_resp_out_valid, // valid for fifo
     input             umi_resp_out_ready, // flow control from fifo
@@ -80,6 +79,7 @@ module lumi_rx
    reg [$clog2((DW+AW+AW+CW))-1:0] resp_rxptr;
    reg [$clog2((DW+AW+AW+CW))-1:0] rxbytes_raw;
    wire [$clog2((DW+AW+AW+CW))-1:0] full_hdr_size;
+   wire [$clog2((DW+AW+AW+CW))-1:0] resp_hdr_size;
    wire [$clog2((DW+AW+AW+CW))-1:0] rxbytes_to_rcv;
    reg [$clog2((DW+AW+AW+CW))-1:0]  rxbytes_keep;
    reg [$clog2((DW+AW+AW+CW))-1:0]  req_hdr_bytes;
@@ -367,13 +367,16 @@ module lumi_rx
    assign rxcmd_lenp1[11:0] = {4'h0,rxcmd_len[7:0]} + 1'b1;
    assign rxcmd_bytes[11:0] = rxcmd_lenp1[11:0] << rxcmd_size[2:0];
 
+   // responses have no srcaddr
    assign full_hdr_size = (CW+AW+AW)/8;
+   assign resp_hdr_size = (CW+AW)/8;
 
    always @(*)
      case ({rx_cmd_only,rx_no_data})
        2'b10: rxbytes_raw = (CW)/8;
-       2'b01: rxbytes_raw = (CW+AW+AW)/8;
-       default: rxbytes_raw = full_hdr_size + rxcmd_bytes[$clog2(DW+AW+AW+CW)-1:0];
+       2'b01: rxbytes_raw = rxcmd_response ? resp_hdr_size : full_hdr_size;
+       default: rxbytes_raw = (rxcmd_response ? resp_hdr_size : full_hdr_size) +
+                              rxcmd_bytes[$clog2(DW+AW+AW+CW)-1:0];
      endcase
 
    // support for 1B IOW (#bytes unknown in first cycle)
@@ -1100,8 +1103,8 @@ module lumi_rx
    always @(*)
      case ({resp_cmd_only,resp_no_data})
        2'b10: resp_hdr_bytes = (CW)/8;
-       2'b01: resp_hdr_bytes = (CW+AW+AW)/8;
-       default: resp_hdr_bytes = full_hdr_size + resp_cmd_bytes[$clog2(DW+AW+AW+CW)-1:0];
+       2'b01: resp_hdr_bytes = resp_hdr_size;
+       default: resp_hdr_bytes = resp_hdr_size + resp_cmd_bytes[$clog2(DW+AW+AW+CW)-1:0];
      endcase
 
    // Before we get 2B of the header we do not know the size
@@ -1185,11 +1188,8 @@ module lumi_rx
    assign umi_resp_out_dstaddr[AW-1:0] = resp_cmd_only ? {AW{1'b0}} :
                                          resp_shiftreg[CW+:AW];
 
-   assign umi_resp_out_srcaddr[AW-1:0] = resp_cmd_only ? {AW{1'b0}} :
-                                         resp_shiftreg[(CW+AW)+:AW];
-
    assign umi_resp_out_data[DW-1:0] = (resp_cmd_only | resp_no_data) ? {DW{1'b0}}              :
-                                      resp_shiftreg[(CW+AW+AW)+:DW];
+                                      resp_shiftreg[(CW+AW)+:DW];
 
    // link commands are not passed on to the umi port
    assign umi_resp_out_valid =  resp_transfer & ~(resp_cmd_link | resp_cmd_link_resp);
