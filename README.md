@@ -258,21 +258,27 @@ NETERR trigger examples:
 
 ### 3.3.9 Atomic Transaction Type (ATYPE[7:0])
 
-The ATYPE field indicates the type of the atomic transaction.
+The ATYPE field selects the atomic operation. Let M be the original value at
+the destination address (DA) and D the request data (DATA). For CAS, D
+contains the compare value C and the new value N as described in Section 3.4.6.
 
-|ATYPE[7:0]| Meaning     |
-|:--------:|-------------|
-| 0x00     | Atomic add  |
-| 0x01     | Atomic and  |
-| 0x02     | Atomic or   |
-| 0x03     | Atomic xor  |
-| 0x04     | Atomic max  |
-| 0x05     | Atomic min  |
-| 0x06     | Atomic maxu |
-| 0x07     | Atomic minu |
-| 0x08     | Atomic swap |
-| 0x09     | Atomic cas  |
-| 0xFF     | Atomic reserved |
+|ATYPE[7:0]| Operation | Value stored at DA after the operation |
+|:--------:|-----------|----------------------------------------|
+| 0x00     | ADD       | M + D, truncated to the operand width  |
+| 0x01     | AND       | Bitwise AND of M and D                 |
+| 0x02     | OR        | Bitwise OR of M and D                  |
+| 0x03     | XOR       | Bitwise XOR of M and D                 |
+| 0x04     | MAX       | Larger of M and D (signed)             |
+| 0x05     | MIN       | Smaller of M and D (signed)            |
+| 0x06     | MAXU      | Larger of M and D (unsigned)           |
+| 0x07     | MINU      | Smaller of M and D (unsigned)          |
+| 0x08     | SWAP      | D                                      |
+| 0x09     | CAS       | N if M equals C, otherwise M           |
+| 0xFF     | Reserved  |                                        |
+
+For example, with one-byte operands M = `0xFE` and D = `0x01`, MAX stores
+`0x01` because −2 is less than 1. MAXU stores `0xFE` because 254 is greater
+than 1. Both operations return the original byte `0xFE` in RESP_RD.
 
 ### 3.3.10 Host ID (HOSTID[4:0])
 
