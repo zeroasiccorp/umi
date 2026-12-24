@@ -14,6 +14,9 @@ from cocotb.triggers import ClockCycles
 from cocotb_bus.drivers import BitDriver
 
 from cocotbext.axi import AxiWriteBus, AxiMasterWrite, AxiResp, AxiBurstType
+from cocotbext.axi.axi_channels import (
+    AxiAWSource, AxiWSource, AxiBSink, AxiAWTransaction, AxiWTransaction
+)
 
 from cocotbext.umi.sumi import SumiCmdType, SumiTransaction
 from cocotbext.umi.drivers.sumi_driver import SumiDriver
@@ -108,8 +111,8 @@ class Env:
         self.axi_master = None
         self.max_addr = (1 << int(self.dut.AW.value)) - 1
 
-    async def setup(self):
-        """Initialize and reset the DUT, create AXI master."""
+    async def setup(self, create_master=True):
+        """Initialize and reset the DUT, create AXI master unless the test drives the channels itself."""
         dut = self.dut
 
         # Initialize config ports
@@ -137,6 +140,9 @@ class Env:
         await ClockCycles(dut.clk, 10)
         dut.nreset.value = 1
         await ClockCycles(dut.clk, 5)
+
+        if not create_master:
+            return
 
         # Create the AXI write master
         axi_write_bus = AxiWriteBus.from_prefix(dut, "s_axi")
@@ -369,6 +375,74 @@ async def error_injection_test(
             ok_count += 1
 
     dut._log.info(f"Completed {test_n_writes} writes: {ok_count} OKAY, {err_count} errors")
+    await ClockCycles(dut.clk, 10)
+
+
+@cocotb.test(timeout_time=10, timeout_unit="ms")
+async def narrow_sparse_incr_test(dut):
+    """Test a narrow INCR burst with non-contiguous write strobes."""
+
+    ####################################
+    # Setup test
+    ####################################
+
+    Clock(dut.clk, 1, unit="ns").start()
+
+    env = Env(dut)
+    await env.setup(create_master=False)
+
+    axi_write_bus = AxiWriteBus.from_prefix(dut, "s_axi")
+    aw_source = AxiAWSource(axi_write_bus.aw, dut.clk, dut.nreset, reset_active_level=False)
+    w_source = AxiWSource(axi_write_bus.w, dut.clk, dut.nreset, reset_active_level=False)
+    b_sink = AxiBSink(axi_write_bus.b, dut.clk, dut.nreset, reset_active_level=False)
+
+    # Create SUMI monitor for UMI request channel
+    sumi_req_monitor = SumiMonitor(entity=dut, name="uhost_req", clock=dut.clk)
+    dut.uhost_req_ready.value = 1
+
+    # Create SUMI driver for UMI response channel
+    sumi_resp_driver = SumiDriver(entity=dut, name="uhost_resp", clock=dut.clk)
+    UmiMemoryDevice(monitor=sumi_req_monitor, driver=sumi_resp_driver, log=dut._log)
+
+    umi_writes = []
+    sumi_req_monitor.add_callback(umi_writes.append)
+
+    ####################################
+    # Run test
+    ####################################
+
+    aw = AxiAWTransaction()
+    aw.awaddr = 0x1000
+    aw.awlen = 1
+    aw.awsize = 2
+    aw.awburst = AxiBurstType.INCR
+    await aw_source.send(aw)
+
+    # Both beats are in the same bus word. The second beat uses lanes 4 and 6.
+    for beat, data in enumerate((0x44332211, 0x88776655)):
+        w = AxiWTransaction()
+        w.wdata = data << (32 * beat)
+        w.wstrb = 0x5 << (4 * beat)
+        w.wlast = int(beat == 1)
+        await w_source.send(w)
+
+    b = await b_sink.recv()
+    assert int(b.bresp) == AxiResp.OKAY, f"Expected OKAY, got {int(b.bresp)}"
+
+    # Verify one UMI write per strobed byte
+    expected = [(0x1000, b"\x11"), (0x1002, b"\x33"), (0x1004, b"\x55"), (0x1006, b"\x77")]
+    assert len(umi_writes) == len(expected), f"Expected {len(expected)} UMI writes, got {len(umi_writes)}"
+
+    for i, (addr, data) in enumerate(expected):
+        transaction = umi_writes[i]
+        assert int(transaction.da) == addr, (
+            f"Write {i+1} expected address 0x{addr:08x}, got 0x{int(transaction.da):08x}"
+        )
+        read_back = transaction.data[:transaction.cmd.total_bytes()]
+        assert read_back == data, (
+            f"Write {i+1} data mismatch at 0x{addr:08x}: expected {data.hex()}, got {read_back.hex()}"
+        )
+
     await ClockCycles(dut.clk, 10)
 
 
