@@ -377,7 +377,8 @@ module lumi_tx_ready
                                   // All byte lanes in the data are being used
                                   (umi_out_cmd_bytes == (DW/8)) &
                                   (umi_req_in_cmd_bytes == (DW/8)) &
-                                  // A beat wider than DW may end in padding, so the receiver ends the burst
+                                  // In a beat wider than DW the padding can be as long as a payload,
+                                  // and the receiver cannot tell it from a merged packet
                                   (byterate <= DW/8) &
                                   // There is still more than IOW worth of valid data
                                   (num_bytes_next > 0) &
@@ -534,7 +535,8 @@ module lumi_tx_ready
                                    // All byte lanes in the data are being used
                                    (umi_out_cmd_bytes == (DW/8)) &
                                    (umi_resp_in_cmd_bytes == (DW/8)) &
-                                   // A beat wider than DW may end in padding, so the receiver ends the burst
+                                   // In a beat wider than DW the padding can be as long as a payload,
+                                   // and the receiver cannot tell it from a merged packet
                                    (byterate <= DW/8) &
                                    // There is still more than IOW worth of valid data
                                    (num_bytes_next > 0) &

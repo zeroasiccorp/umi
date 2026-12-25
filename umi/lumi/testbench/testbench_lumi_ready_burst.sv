@@ -23,8 +23,9 @@ module testbench_lumi_ready_burst;
     wire [31:0] req_cmd, resp_cmd;
     wire [AW-1:0] req_dstaddr, resp_dstaddr, req_srcaddr;
     wire [DW-1:0] req_data, resp_data;
-    integer accepted = 0, received = 0, bytes = DW/8, k;
-    reg no_burst, read_only, read_resp = 0;
+    integer accepted = 0, received = 0, beats = 0, expected, bytes = DW/8, k;
+    reg no_burst, read_only, long_burst, read_resp = 0;
+    reg out_ready = 1;
 
     // +read_resp sends read responses in place of posted writes.
     assign in_ready = read_resp ? resp_ready : req_ready;
@@ -49,10 +50,10 @@ module testbench_lumi_ready_burst;
         .clk(clk), .nreset(nreset), .csr_en(1'b1), .csr_iowidth(CSR_IOWIDTH),
         .vss(1'b0), .vdd(1'b1), .ioclk(clk), .ionreset(nreset),
         .phy_rxdata(phy_data), .phy_rxvld(phy_valid), .phy_rxrdy(phy_ready),
-        .umi_req_out_valid(req_valid), .umi_req_out_ready(1'b1),
+        .umi_req_out_valid(req_valid), .umi_req_out_ready(out_ready),
         .umi_req_out_cmd(req_cmd), .umi_req_out_dstaddr(req_dstaddr),
         .umi_req_out_srcaddr(req_srcaddr), .umi_req_out_data(req_data),
-        .umi_resp_out_valid(resp_valid), .umi_resp_out_ready(1'b1),
+        .umi_resp_out_valid(resp_valid), .umi_resp_out_ready(out_ready),
         .umi_resp_out_cmd(resp_cmd), .umi_resp_out_dstaddr(resp_dstaddr),
         .umi_resp_out_data(resp_data)
     );
@@ -60,7 +61,12 @@ module testbench_lumi_ready_burst;
     function [31:0] command(input integer index);
         // cmd[22] is EOM; full-width packets with equal headers and EOM low can be merged.
         command = ((bytes-1) << 8) | (read_only ? 32'h01 : read_resp ? 32'h02 : 32'h05) |
-                  ((read_only || no_burst || index == 2) ? 32'h00400000 : 32'h0);
+                  ((read_only || no_burst || (index == 2 && !long_burst)) ? 32'h00400000 : 32'h0);
+    endfunction
+
+    // Link beats for the header (read responses have no srcaddr), then n bytes of data.
+    function integer link_beats(input integer n);
+        link_beats = (4 + (read_resp ? 1 : 2)*AW/8 + n + IOW/8 - 1) / (IOW/8);
     endfunction
 
     function [DW-1:0] payload(input integer index);
@@ -78,9 +84,11 @@ module testbench_lumi_ready_burst;
     always @(posedge clk) if (nreset) begin
         if (in_valid && in_ready)
             accepted = accepted + 1;
+        if (phy_valid && phy_ready)
+            beats = beats + 1;
         if (read_resp ? req_valid : resp_valid)
             $fatal(1, "Packet on the wrong output");
-        if (out_valid) begin
+        if (out_valid && out_ready) begin
             if (received >= 3 || out_cmd !== command(received) ||
                 out_dstaddr !== (64'h1000 + bytes*received) ||
                 (!read_resp && req_srcaddr !== (64'h4000 + bytes*received)) ||
@@ -109,6 +117,7 @@ module testbench_lumi_ready_burst;
         no_burst = $test$plusargs("no_burst");
         read_only = $test$plusargs("read_only");
         read_resp = $test$plusargs("read_resp");
+        long_burst = $test$plusargs("long");
         if ($test$plusargs("short")) bytes = 4;
         repeat (5) @(negedge clk);
         nreset = 1;
@@ -117,13 +126,34 @@ module testbench_lumi_ready_burst;
         if (read_only) repeat (8) @(negedge clk);
         send_packet(1);
         // A new header follows the idle gap after the matching-header burst.
-        repeat (8) @(negedge clk);
+        if (!long_burst) repeat (8) @(negedge clk);
         send_packet(2);
         repeat (80) @(negedge clk);
         if (accepted != 3 || received != 3)
             $fatal(1, "Accepted %0d packets, received %0d", accepted, received);
-        $display("TB PASS: accepted %0d packets, received %0d", accepted, received);
+        // Full-width packets share a header if a beat fits in DW. A read response
+        // also needs a 64-bit link, where its last beat has room for more data.
+        if (!read_only && bytes == DW/8) begin
+            if (no_burst || IOW > DW || (read_resp && IOW > 64))
+                expected = 3*link_beats(bytes);
+            else if (long_burst)
+                expected = link_beats(3*bytes);
+            else
+                expected = link_beats(2*bytes) + link_beats(bytes);
+            if (beats != expected)
+                $fatal(1, "Sent %0d link beats, expected %0d", beats, expected);
+        end
+        $display("TB PASS: accepted %0d packets, received %0d, link beats %0d",
+                 accepted, received, beats);
         $finish;
+    end
+
+    // +stall holds the first packet at the receiver output for a few cycles.
+    initial if ($test$plusargs("stall")) begin
+        out_ready = 0;
+        wait (out_valid);
+        repeat (5) @(negedge clk);
+        out_ready = 1;
     end
 
     initial begin
