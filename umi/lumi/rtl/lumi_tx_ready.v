@@ -371,12 +371,17 @@ module lumi_tx_ready
                                   (umi_out_cmd_user == umi_req_in_cmd_user) &
                                   // Previous tx was not EOM
                                   !umi_out_cmd_eom &
+                                  // This tx is not EOM, it would lose its own cmd
+                                  !umi_req_in_cmd_eom &
                                   // source and destination addresses are contiguous
                                   ((umi_out_dstaddr_r + (DW/8)) == umi_req_in_dstaddr) &
                                   ((umi_out_srcaddr_r + (DW/8)) == umi_req_in_srcaddr) &
                                   // All byte lanes in the data are being used
                                   (umi_out_cmd_bytes == (DW/8)) &
                                   (umi_req_in_cmd_bytes == (DW/8)) &
+                                  // In a beat wider than DW the padding can be as long as a payload,
+                                  // and the receiver cannot tell it from a merged packet
+                                  (byterate <= DW/8) &
                                   // There is still more than IOW worth of valid data
                                   (num_bytes_next > 0) &
                                   // There is DW worth of register space available
@@ -527,11 +532,16 @@ module lumi_tx_ready
                                    (umi_out_cmd_user == umi_resp_in_cmd_user) &
                                    // Previous tx was not EOM
                                    !umi_out_cmd_eom &
+                                   // This tx is not EOM, it would lose its own cmd
+                                   !umi_resp_in_cmd_eom &
                                    // destination addresses are contiguous
                                    ((umi_out_dstaddr_r + (DW/8)) == umi_resp_in_dstaddr) &
                                    // All byte lanes in the data are being used
                                    (umi_out_cmd_bytes == (DW/8)) &
                                    (umi_resp_in_cmd_bytes == (DW/8)) &
+                                   // In a beat wider than DW the padding can be as long as a payload,
+                                   // and the receiver cannot tell it from a merged packet
+                                   (byterate <= DW/8) &
                                    // There is still more than IOW worth of valid data
                                    (num_bytes_next > 0) &
                                    // There is DW worth of register space available

@@ -142,7 +142,14 @@ module lumi_rx_ready
     assign byterate = {3'b0,iowidth[10:0]};
     assign bitmask = ({{(IOW-1){1'b0}}, 1'b1} << (byterate << 3)) - 1;
 
-    assign first_sample_next = first_sample | {umi_out_commit, (phy_rxrdy & !phy_rxvld)};
+    // Drain the registered PHY beat and buffered packets before ending the burst.
+    // With a beat wider than DW, leftover bytes are padding: lumi_tx_ready does not merge there.
+    assign first_sample_next = first_sample |
+                               {(umi_out_commit &
+                                 ((sopptr_data_next < rxbytes_data_to_rcv) |
+                                  (rxbytes_data_to_rcv == 0) |
+                                  (byterate > DW/8))),
+                                (phy_rxrdy & !phy_rxvld)};
 
     always @ (posedge ioclk or negedge ionreset)
         if (~ionreset)
