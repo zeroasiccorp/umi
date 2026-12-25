@@ -71,6 +71,7 @@ module lumi_rx_ready
     reg [$clog2((AW+AW+CW))-1:0]        rxbytes_keep_metadata;
     reg [$clog2(DW)-1:0]                rxbytes_keep_data;
     reg                                 rxvalid;
+    wire                                rxstall;
     wire [1:0]                          rxtype;
     reg [1:0]                           rxtype_next;
 
@@ -160,12 +161,13 @@ module lumi_rx_ready
     always @ (posedge ioclk or negedge ionreset)
         if (~ionreset)
             rxvalid  <= 1'b0;
-        else
+        else if (!rxstall)
             rxvalid  <= phy_rxvld & phy_rxrdy & csr_en;
 
     // rising edge data sample
     always @ (posedge ioclk)
-        rxdata[IOW-1:0] <= phy_rxdata[IOW-1:0];
+        if (!rxstall)
+            rxdata[IOW-1:0] <= phy_rxdata[IOW-1:0];
 
     always @ (posedge ioclk or negedge ionreset)
         if (~ionreset)
@@ -352,13 +354,16 @@ module lumi_rx_ready
     // Account for data that is bundled with metadata in the first beat
     assign sopptr_data_init = sopptr_metadata + byterate - rxbytes_metadata_to_rcv;
     // Amount of input data qualified with valid
-    assign sopptr_data_in = byterate & {14{rxvalid}};
+    assign sopptr_data_in = byterate & {14{rxvalid & !rxstall}};
     // Amount of output data qualified with valid
     assign sopptr_data_out = umi_out_commit ?
                              ((sopptr_data > (DW/8)) ?
                              (DW/8) :
                              sopptr_data) :
                              'b0;
+    // Hold the sampled PHY beat until the payload buffer can accommodate it.
+    assign rxstall = rxvalid & all_metadata_received &
+                     ((sopptr_data + byterate - sopptr_data_out) > (DW+IOW)/8);
     // Amount of data
     assign sopptr_data_next = sopptr_data + sopptr_data_in - sopptr_data_out;
 
@@ -374,7 +379,7 @@ module lumi_rx_ready
 
     // Qualify masked data with valid and left shift to the correct position
     assign umi_data_in = ({{DW{1'b0}}, masked_rxdata} << ((sopptr_data-sopptr_data_out) << 3)) &
-                         {(DW+IOW){rxvalid}};
+                         {(DW+IOW){rxvalid & !rxstall}};
 
     // Determine next data by right shifting for output and ORing with input data
     assign umi_data_next = (umi_data >> (sopptr_data_out << 3)) | umi_data_in;
@@ -407,10 +412,10 @@ module lumi_rx_ready
     assign umi_resp_out_data    = umi_data[DW-1:0];
     assign umi_resp_out_valid   = umi_out_valid & rxtype[1];
 
-    assign phy_rxrdy = (&first_sample) |
+    assign phy_rxrdy = !rxstall & ((&first_sample) |
                        metadata_beats_rem |
                        (sopptr_data < rxbytes_data_to_rcv) |
-                       ((sopptr_data >= rxbytes_data_to_rcv) & umi_out_commit);
+                       ((sopptr_data >= rxbytes_data_to_rcv) & umi_out_commit));
 
 endmodule
 // Local Variables:
