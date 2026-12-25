@@ -4,7 +4,7 @@
 module testbench_lumi_ready_burst;
 
     parameter IOW = 128;
-    localparam DW = 128;
+    parameter DW = 128;
     localparam AW = 64;
     localparam [7:0] CSR_IOWIDTH = $clog2(IOW/8);
 
@@ -19,22 +19,29 @@ module testbench_lumi_ready_burst;
     reg [DW-1:0] in_data = 0;
     wire [IOW-1:0] phy_data;
     wire phy_valid, phy_ready;
-    wire out_valid, resp_valid;
-    wire [31:0] out_cmd;
-    wire [AW-1:0] out_dstaddr, out_srcaddr;
-    wire [DW-1:0] out_data;
-    integer accepted = 0, received = 0;
-    reg no_burst, read_only;
+    wire req_ready, resp_ready, req_valid, resp_valid;
+    wire [31:0] req_cmd, resp_cmd;
+    wire [AW-1:0] req_dstaddr, resp_dstaddr, req_srcaddr;
+    wire [DW-1:0] req_data, resp_data;
+    integer accepted = 0, received = 0, bytes = DW/8, k;
+    reg no_burst, read_only, read_resp = 0;
+
+    // +read_resp sends read responses in place of posted writes.
+    assign in_ready = read_resp ? resp_ready : req_ready;
+    wire out_valid = read_resp ? resp_valid : req_valid;
+    wire [31:0] out_cmd = read_resp ? resp_cmd : req_cmd;
+    wire [AW-1:0] out_dstaddr = read_resp ? resp_dstaddr : req_dstaddr;
+    wire [DW-1:0] out_data = read_resp ? resp_data : req_data;
 
     lumi_tx_ready #(.IOW(IOW), .DW(DW), .AW(AW)) tx (
         .clk(clk), .nreset(nreset), .csr_en(1'b1), .csr_iowidth(CSR_IOWIDTH),
         .vss(1'b0), .vdd(1'b1), .ioclk(clk), .ionreset(nreset),
-        .umi_req_in_valid(in_valid), .umi_req_in_ready(in_ready),
+        .umi_req_in_valid(in_valid && !read_resp), .umi_req_in_ready(req_ready),
         .umi_req_in_cmd(in_cmd), .umi_req_in_dstaddr(in_dstaddr),
         .umi_req_in_srcaddr(in_srcaddr), .umi_req_in_data(in_data),
-        .umi_resp_in_valid(1'b0), .umi_resp_in_ready(), .umi_resp_in_cmd(32'b0),
-        .umi_resp_in_dstaddr(64'b0),
-        .umi_resp_in_data(128'b0),
+        .umi_resp_in_valid(in_valid && read_resp), .umi_resp_in_ready(resp_ready),
+        .umi_resp_in_cmd(in_cmd), .umi_resp_in_dstaddr(in_dstaddr),
+        .umi_resp_in_data(in_data),
         .phy_txdata(phy_data), .phy_txvld(phy_valid), .phy_txrdy(phy_ready)
     );
 
@@ -42,37 +49,44 @@ module testbench_lumi_ready_burst;
         .clk(clk), .nreset(nreset), .csr_en(1'b1), .csr_iowidth(CSR_IOWIDTH),
         .vss(1'b0), .vdd(1'b1), .ioclk(clk), .ionreset(nreset),
         .phy_rxdata(phy_data), .phy_rxvld(phy_valid), .phy_rxrdy(phy_ready),
-        .umi_req_out_valid(out_valid), .umi_req_out_ready(1'b1),
-        .umi_req_out_cmd(out_cmd), .umi_req_out_dstaddr(out_dstaddr),
-        .umi_req_out_srcaddr(out_srcaddr), .umi_req_out_data(out_data),
+        .umi_req_out_valid(req_valid), .umi_req_out_ready(1'b1),
+        .umi_req_out_cmd(req_cmd), .umi_req_out_dstaddr(req_dstaddr),
+        .umi_req_out_srcaddr(req_srcaddr), .umi_req_out_data(req_data),
         .umi_resp_out_valid(resp_valid), .umi_resp_out_ready(1'b1),
-        .umi_resp_out_cmd(), .umi_resp_out_dstaddr(),
-        .umi_resp_out_data()
+        .umi_resp_out_cmd(resp_cmd), .umi_resp_out_dstaddr(resp_dstaddr),
+        .umi_resp_out_data(resp_data)
     );
 
     function [31:0] command(input integer index);
-        command = read_only ? 32'h00400f01 :
-                  ((no_burst || index == 2) ? 32'h00400f05 : 32'h00000f05);
+        // cmd[22] is EOM; full-width packets with equal headers and EOM low can be merged.
+        command = ((bytes-1) << 8) | (read_only ? 32'h01 : read_resp ? 32'h02 : 32'h05) |
+                  ((read_only || no_burst || index == 2) ? 32'h00400000 : 32'h0);
     endfunction
 
     function [DW-1:0] payload(input integer index);
         integer j;
         for (j = 0; j < DW/8; j = j + 1)
-            payload[j*8+:8] = 16*index + j + 1;
+            payload[j*8+:8] = (j < bytes) ? bytes*index + j + 1 : 0;
     endfunction
+
+    // Bytes above the packet length are not defined.
+    reg [DW-1:0] out_masked;
+    always @(*)
+        for (k = 0; k < DW/8; k = k + 1)
+            out_masked[k*8+:8] = (k < bytes) ? out_data[k*8+:8] : 8'h0;
 
     always @(posedge clk) if (nreset) begin
         if (in_valid && in_ready)
             accepted = accepted + 1;
-        if (resp_valid)
-            $fatal(1, "Unexpected response");
+        if (read_resp ? req_valid : resp_valid)
+            $fatal(1, "Packet on the wrong output");
         if (out_valid) begin
             if (received >= 3 || out_cmd !== command(received) ||
-                out_dstaddr !== (64'h1000 + 16*received) ||
-                out_srcaddr !== (64'h4000 + 16*received) ||
-                (!read_only && out_data !== payload(received)))
+                out_dstaddr !== (64'h1000 + bytes*received) ||
+                (!read_resp && req_srcaddr !== (64'h4000 + bytes*received)) ||
+                (!read_only && out_masked !== payload(received)))
                 $fatal(1, "Packet %0d mismatch: cmd=%h da=%h sa=%h data=%h",
-                       received, out_cmd, out_dstaddr, out_srcaddr, out_data);
+                       received, out_cmd, out_dstaddr, req_srcaddr, out_data);
             received = received + 1;
         end
     end
@@ -80,8 +94,8 @@ module testbench_lumi_ready_burst;
     task send_packet(input integer index);
         begin
             in_cmd = command(index);
-            in_dstaddr = 64'h1000 + 16*index;
-            in_srcaddr = 64'h4000 + 16*index;
+            in_dstaddr = 64'h1000 + bytes*index;
+            in_srcaddr = 64'h4000 + bytes*index;
             in_data = payload(index);
             in_valid = 1;
             @(posedge clk);
@@ -94,6 +108,8 @@ module testbench_lumi_ready_burst;
     initial begin
         no_burst = $test$plusargs("no_burst");
         read_only = $test$plusargs("read_only");
+        read_resp = $test$plusargs("read_resp");
+        if ($test$plusargs("short")) bytes = 4;
         repeat (5) @(negedge clk);
         nreset = 1;
         repeat (5) @(negedge clk);
