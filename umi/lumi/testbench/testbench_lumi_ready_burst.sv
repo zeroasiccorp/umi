@@ -5,8 +5,9 @@ module testbench_lumi_ready_burst;
 
     parameter IOW = 128;
     parameter DW = 128;
+    parameter LINK = IOW; // active link width set by csr_iowidth
     localparam AW = 64;
-    localparam [7:0] CSR_IOWIDTH = $clog2(IOW/8);
+    localparam [7:0] CSR_IOWIDTH = $clog2(LINK/8);
 
     reg clk = 0;
     always #5 clk = ~clk;
@@ -24,7 +25,7 @@ module testbench_lumi_ready_burst;
     wire [AW-1:0] req_dstaddr, resp_dstaddr, req_srcaddr;
     wire [DW-1:0] req_data, resp_data;
     integer accepted = 0, received = 0, beats = 0, expected, bytes = DW/8, k;
-    reg no_burst, read_only, long_burst, read_resp = 0;
+    reg no_burst, read_only, long_burst, no_gap, read_resp = 0;
     reg out_ready = 1;
 
     // +read_resp sends read responses in place of posted writes.
@@ -66,7 +67,7 @@ module testbench_lumi_ready_burst;
 
     // Link beats for the header (read responses have no srcaddr), then n bytes of data.
     function integer link_beats(input integer n);
-        link_beats = (4 + (read_resp ? 1 : 2)*AW/8 + n + IOW/8 - 1) / (IOW/8);
+        link_beats = (4 + (read_resp ? 1 : 2)*AW/8 + n + LINK/8 - 1) / (LINK/8);
     endfunction
 
     function [DW-1:0] payload(input integer index);
@@ -118,6 +119,7 @@ module testbench_lumi_ready_burst;
         read_only = $test$plusargs("read_only");
         read_resp = $test$plusargs("read_resp");
         long_burst = $test$plusargs("long");
+        no_gap = long_burst || $test$plusargs("no_gap");
         if ($test$plusargs("short")) bytes = 4;
         repeat (5) @(negedge clk);
         nreset = 1;
@@ -125,16 +127,17 @@ module testbench_lumi_ready_burst;
         send_packet(0);
         if (read_only) repeat (8) @(negedge clk);
         send_packet(1);
-        // A new header follows the idle gap after the matching-header burst.
-        if (!long_burst) repeat (8) @(negedge clk);
+        // The last packet has EOM set and needs its own header, also without a gap.
+        if (!no_gap) repeat (8) @(negedge clk);
         send_packet(2);
         repeat (80) @(negedge clk);
         if (accepted != 3 || received != 3)
             $fatal(1, "Accepted %0d packets, received %0d", accepted, received);
-        // Full-width packets share a header if a beat fits in DW. A read response
-        // also needs a 64-bit link, where its last beat has room for more data.
+        // Full-width packets share a header if a beat fits in DW and at most
+        // $clog2((DW+2*AW+32)/8) bytes are left for the last beat. For read
+        // responses that is 4 bytes on a 64-bit link, but 12 on a 128-bit one.
         if (!read_only && bytes == DW/8) begin
-            if (no_burst || IOW > DW || (read_resp && IOW > 64))
+            if (no_burst || LINK > DW || (read_resp && LINK > 64))
                 expected = 3*link_beats(bytes);
             else if (long_burst)
                 expected = link_beats(3*bytes);
