@@ -61,11 +61,11 @@ module lumi_crossbar
     parameter IDOFFSET = 40,      // chipid offset
     parameter GRPOFFSET = 24,     // group address offset
     parameter GRPAW = 8,          // group address width
-    parameter GRPID = 0           // group id for clink
+    parameter GRPID = 0           // group id
     )
-   (// clink clock and reset
+   (// clock and reset
     input           nreset,     // async active low reset
-    input           clk,        // common clink clock
+    input           clk,        // common clock
     input           devicemode, // 1=host, 0=device
     // Core
     input           core_in_valid,
@@ -195,7 +195,7 @@ module lumi_crossbar
                                     core_out_ready}));
 
 
-endmodule // clink_crossbar
+endmodule // lumi_crossbar
 // Local Variables:
 // verilog-library-directories:("." "../../../umi/umi/rtl/")
 // End:

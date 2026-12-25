@@ -641,7 +641,7 @@ module umi_fifoflex
    // debug signals
    assign umi_out_beat = umi_out_valid & umi_out_ready;
 
-endmodule // clink_fifo
+endmodule // umi_fifoflex
 // Local Variables:
 // verilog-library-directories:(".")
 // End:

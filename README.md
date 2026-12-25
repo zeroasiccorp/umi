@@ -147,7 +147,7 @@ The table below documents all UMI message types. CMD[4:0] is the UMI opcode defi
 
 The destination address (DA) specifies the target address of a request or response message. For requests, the DA field is the full device address to access. For responses, the DA field returned is a copy of the requester SA field.  The SA field can be a full address (32/64 bits) or a partial routing address and a set of optional [UMI signal layer](#UMI-Signal-layer) controls needed to drive the interconnect network.
 
-Responses do not have the SA field.  At the SUMI level, while the SA bus is always present, its value is undefined in response packets.  Implementations must not depend on the value of the SA bus in response packets.
+Responses do not have the SA field. A SUMI response interface has no SA bus (see 4.3), and LUMI does not transmit an SA field in response packets (see 5.3).
 
 The table below shows the bit mapping for SA field.
 
@@ -206,13 +206,14 @@ The EX field is used to indicate exclusive access to an address. The function is
 
 1. Host H sends an exclusive read (REQ_RD with EX=1) to address A.
 2. Device returns the data at address A in RESP_RD:
-   1. If the device supports exclusive access, it registers a reservation for host H covering address A and returns ERR = 0b01 (EXOK).
-   2. If the device does not support exclusive access, it returns ERR = 0b00 (OK) and registers no reservation. Exclusive writes from host H to the device will then fail.
+   * If the device supports exclusive access, it registers a reservation for host H covering address A and returns ERR = 0b01 (EXOK).
+   * If the device does not support exclusive access, it returns ERR = 0b00 (OK) and registers no reservation. Host H should not send an exclusive write to a device that answered its exclusive read with OK.
 3. Host H sends an exclusive write (REQ_WR with EX=1) to address A.
-4. Device:
-   1. If host H holds a valid reservation with the same address A and the same SIZE as the exclusive write, device performs the write to address A and returns ERR = 0b01 (EXOK) in RESP_WR to host.
-   2. Otherwise, device does not perform the write to address A and returns ERR = 0b00 (OK) in RESP_WR to host.
-   3. In both cases, device clears the reservation held by host H.
+4. Device that supports exclusive access:
+   * If host H holds a valid reservation with the same address A and the same SIZE as the exclusive write, device performs the write to address A and returns ERR = 0b01 (EXOK) in RESP_WR to host.
+   * Otherwise, device does not perform the write to address A and returns ERR = 0b00 (OK) in RESP_WR to host.
+   * In both cases, device clears the reservation held by host H.
+5. Device that does not support exclusive access performs the exclusive write as a normal write and returns ERR = 0b00 (OK) in RESP_WR to host.
 
 Hosts are identified by the HOSTID field. Reservations follow the rules below.
 
@@ -221,7 +222,7 @@ Hosts are identified by the HOSTID field. Reservations follow the rules below.
 * The reservation covers the 2^SIZE bytes at address A of the exclusive read. A device may reserve a larger naturally aligned region that contains these bytes, and must document the size of that region.
 * A write to any byte covered by a reservation clears that reservation. This applies to REQ_WR, REQ_WRPOSTED, REQ_ATOMIC and successful exclusive writes, from any host, including the host holding the reservation.
 * A device may clear a reservation at any other time, causing the exclusive write to fail. It must not do so in a way that prevents a host repeating an exclusive read and exclusive write to address A from eventually succeeding while no other host writes the reserved bytes.
-* Exclusive requests must have LEN = 0, and address A must be aligned to 2^SIZE. A device that cannot execute an exclusive request (including an unsupported SIZE or a misaligned address) returns ERR = 0b10 (DEVERR) and does not perform the write.
+* Exclusive requests must have LEN = 0, and address A must be aligned to 2^SIZE. A device that supports exclusive access but cannot execute an exclusive request (including an unsupported SIZE or a misaligned address) returns ERR = 0b10 (DEVERR) and does not perform the write.
 * A host must send the exclusive read and the exclusive write with the same HOSTID, so that they remain in order (see 3.3.10).
 * A host must only send an exclusive write to the address and SIZE of its most recent exclusive read. Any other exclusive write is treated as failed by the host and is not sent.
 * The EX bit in the RESP_RD and RESP_WR responses is equal to the EX bit of the request.
@@ -239,7 +240,9 @@ The ERR field indicates the error status of a response (RESP_WR, RESP_RD) transa
 | 0b10   | DEVERR (device error)              |
 | 0b11   | NETERR (network error)             |
 
-For exclusive requests (EX=1), OK indicates that the exclusive access failed (see 3.3.8). It is not an error.
+For exclusive requests (EX=1), OK indicates that the exclusive access failed, or that the device does not support exclusive access (see 3.3.8). It is not an error.
+
+DEVERR and NETERR report an error; they do not guarantee that the request had no effect. A device may perform a request it answers with DEVERR or NETERR, in full or in part, so the locations it addresses may be updated. The exception is an exclusive write to a device that supports exclusive access, which is only performed when answered EXOK (see 3.3.8).
 
 DEVERR trigger examples:
 
@@ -401,7 +404,7 @@ The SUMI signaling layer defines a subset of TUMI information to be transmitted 
 |:--------:|--------------------|
 | CMD      | 32                 |
 | DA       | 32, 64             |
-| SA       | 32, 64             |
+| SA       | 32, 64 (requests)  |
 | DATA     | 64,128,256,512,1024|
 
 The following example illustrates a complete request-response transaction between a host and a device.
@@ -491,7 +494,7 @@ SUMI adheres to the following ready/valid handshake protocol:
 
 1. A transaction occurs on every rising clock edge in which READY and VALID are both asserted.
 2. Once VALID is asserted, it must not be de-asserted until a transaction completes.
-3. While VALID is asserted, the packet fields (CMD, DSTADDR, SRCADDR, DATA) must remain stable until the transaction completes.
+3. While VALID is asserted, the packet fields (CMD, DSTADDR, SRCADDR on requests, DATA) must remain stable until the transaction completes.
 4. READY, on the other hand, may be de-asserted before a transaction completes.
 5. The assertion of VALID must not depend on the assertion of READY.  In other words, it is not legal for the VALID assertion to wait for the READY assertion.
 6. However, it is legal for the READY assertion to be dependent on the VALID assertion (as long as this dependence is not combinational).
@@ -542,7 +545,6 @@ input           uhost_resp_valid;
 output          uhost_resp_ready;
 input [CW-1:0]  uhost_resp_cmd;
 input [AW-1:0]  uhost_resp_dstaddr;
-input [AW-1:0]  uhost_resp_srcaddr;
 input [DW-1:0]  uhost_resp_data;
 ```
 #### 4.3.1 Device Interface
@@ -559,13 +561,12 @@ output          udev_resp_valid;
 input           udev_resp_ready;
 output [CW-1:0] udev_resp_cmd;
 output [AW-1:0] udev_resp_dstaddr;
-output [AW-1:0] udev_resp_srcaddr;
 output [DW-1:0] udev_resp_data;
 ```
 
 ## 5. UMI Link Layer (LUMI)
 
-UMI link layer interface converts the parallel SUMI interface into packetized, framed interface. The packets over LUMI will be sent by sending cmd, dstaddr, srcaddr and data on the same lines.
+UMI link layer interface converts the parallel SUMI interface into packetized, framed interface. The packets over LUMI will be sent by sending cmd, dstaddr, srcaddr (requests only) and data on the same lines.
 
 ### 5.1 Signals
 
@@ -633,11 +634,19 @@ The LUMI standard requires the host to fully support UMI protocol.
 
 * [Universal Memory Interface (UMI)](https://github.com/zeroasiccorp/umi)
 
-LUMI packet format follows the UMI one and serializes the UMI cmd, dstaddr, srcaddr and data fields into one serial bit stream.
+LUMI packet format follows the UMI one and serializes the UMI cmd, dstaddr, srcaddr and data fields into one serial bit stream. Responses have no srcaddr (see 3.3.1), so in a response packet the data follows dstaddr.
+
+Request packet:
 
 | [511:0] | [63:0]  | [63:0]  | [31:0] |
 | ------- | ------- | ------- | ------ |
 | data    | srcaddr | dstaddr | cmd    |
+
+Response packet:
+
+| [511:0] | [63:0]  | [31:0] |
+| ------- | ------- | ------ |
+| data    | dstaddr | cmd    |
 
 LUMI packets are transmitted over the Tx/Rx pins with reduces interface size and are sent LSB first.
 The following example shows packet transmission over 64b interface:
@@ -654,7 +663,7 @@ The following example shows packet transmission over 64b interface:
 The following features are implemented in order to optimize the link efficiency:
 
 * Command (C), Address (A) and Source Address (S) fields will only be transmitted where they are meaningful, per UMI spec.
-  e.g. - data will not be sent on read commands
+  e.g. - data will not be sent on read commands, and S is never sent in a response
 
 * Data fields will only be sent up to the packet size, even if SUMI data width is 64B LUMI will only transmit the bytes up to the specific message length.
   The following example shows a 4 byte SUMI packet over LUMI:
@@ -699,7 +708,6 @@ After reset both sides of the link wake up in non-active state and can only acce
 UMI link layer can be transported over several physical layer options.
 The following options are supported and their mapping outlined below:
 
-* Zero ASIC Chip Link (CLINK) physical layer
 * Bunch of Wires (BoW)
 * Advanced Interface Bus (AIB)
 * Universal Chiplet Interconnect Express (UCIe)
@@ -730,7 +738,7 @@ The RISC-V A extension load-reserved/store-conditional (LR/SC) instructions map 
 * SC writes 0 to RD when RESP_WR returns ERR = EXOK, and 1 (unspecified failure) when RESP_WR returns ERR = OK.
 * An LR that returns ERR = OK has no reservation at the device. The address is not in a region with the LR/SC eventuality property, and an SC to it always fails.
 * The LR and SC of a sequence must use the same HOSTID. The RISC-V aq/rl ordering bits are enforced by the host and are not transmitted.
-* The host tracks the address and size of its most recent LR. An SC that does not match it fails in the host without sending a UMI request (see 3.3.8).
+* The host tracks the address and size of its most recent LR, and whether it returned EXOK. An SC that does not match it, or whose LR returned OK, fails in the host without sending a UMI request (see 3.3.8).
 * The Zacas AMOCAS instruction maps to REQ_ATOMICCAS (see 3.4.6), with the new value (RS2) in the low half of DATA and the compare value (RD) in the high half. AMOCAS.W uses SIZE = 0b011 and AMOCAS.D uses SIZE = 0b100.
 * A host with a coherent cache may implement LR/SC within its cache, sending only plain REQ_RD and REQ_WR to UMI. A host may also convert a recognized LR/SC sequence into a single REQ_ATOMIC.
 
@@ -860,7 +868,7 @@ The AXI RRESP/BRESP and UMI ERR fields use the same encoding: OKAY maps to OK, E
 AXI exclusive accesses map to the UMI exclusive access sequence (see 3.3.8):
 
 * An exclusive read (ARLOCK = 1) maps to REQ_RD with EX = 1, and an exclusive write (AWLOCK = 1) maps to REQ_WR with EX = 1.
-* EXOKAY (ERR = EXOK) indicates a successful exclusive access. OKAY (ERR = OK) on an exclusive write indicates that the exclusive write failed and memory was not written. OKAY on an exclusive read indicates that the subordinate does not support exclusive access.
+* EXOKAY (ERR = EXOK) indicates a successful exclusive access. OKAY (ERR = OK) on an exclusive write indicates that the exclusive write failed and memory was not written, or, from a subordinate that does not support exclusive access, that it was written as a normal write. OKAY on an exclusive read indicates that the subordinate does not support exclusive access.
 * The AXI ID maps to HOSTID, which identifies the host holding a reservation.
 
 Restrictions:
@@ -910,11 +918,11 @@ The following examples are provided as reference for mapping LUMI over BoW, AIB 
 LUMI over BoW will use BoW physical layer only. BoW physical layer does not have any framing to the data and therefore requires sending LUMI valid signal over a data lane.
 The signal mapping is the following:
 
-| BoW signal   | CLINK signal   | Description                          |
+| BoW signal   | LUMI signal    | Description                          |
 | ------------ | -------------- | ------------------------------------ |
 | TX Data      | txdata + txvld | Data to transmit over BoW            |
 | RX Data      | rxdata + rxvld | Data received over BoW               |
-| Core clk     | clk[0]         | CLINK clock to be used as BoW clock  |
+| Core clk     | clk[0]         | LUMI clock used as the BoW clock     |
 
 Other, optional, signals like FEC and AUX will not be used by LUMI.
 
@@ -923,12 +931,12 @@ Other, optional, signals like FEC and AUX will not be used by LUMI.
 AIB uses a simple, no framing data structure. When transporting LUMI over AIB the LUMI interface will connect to the AIB MAC interface.
 The signal mapping for AIB MAC is the following:
 
-| AIB signal   | CLINK signal | Description                          |
+| AIB signal   | LUMI signal  | Description                          |
 | ------------ | ------------ | ------------------------------------ |
 | data_out     | txdata       | Data to transmit over AIB            |
 | data_in      | rxdata       | Data received over AIB               |
-| m_ns_fwd_clk | clk[0]       | CLINK clock to be used as AIB clock  |
-| m_fw_fwd_clk | ------       | CLINK does not use Rx clock          |
+| m_ns_fwd_clk | clk[0]       | LUMI clock used as the AIB clock     |
+| m_fw_fwd_clk | ------       | LUMI does not use the Rx clock       |
 | ns_mac_rdy   | txctrl[0]    | Valid signal for TX data             |
 | fs_mac_rdy   | rxctrl[0]    | Valid signal for RX data             |
 
@@ -939,19 +947,19 @@ Other optional AIB Plus signals are not required for LUMI-AIB connection and wil
 LUMI over UCIe will use UCIe Raw Die-to-Die interface (RDI).
 The signal mapping for RDI is the following:
 
-| UCIe signal    | CLINK signal | Description                          |
+| UCIe signal    | LUMI signal  | Description                          |
 | -------------- | ------------ | ------------------------------------ |
 | lclk           | clk[0]       | clock                                |
 | lp_irdy        | txctrl[0]    | data ready signal - same as valid    |
 | lp_valid       | txctrl[0]    | data valid indication                |
 | lp_data        | txdata       | data to be transmitted               |
 | lp_retimer_crd | ------       | Not used (for retimer only)          |
-| pl_trdy        | ------       | Not used (FC handled at CLINK level) |
+| pl_trdy        | ------       | Not used (FC handled by LUMI)        |
 | pl_valid       | rxctrl[0]    | data valid from phy                  |
 | pl_data        | rxdata       | data from phy                        |
 | pl_retimer_crd | ------       | Not used (for retimer only)          |
 
-UCIe also requires implementing other phy control logic to maintain the link. The following signals will be handled by the UCIe<->CLINK bridge and not exposed to the CLINK. They should handled and set before the link is declaered active.
+UCIe also requires implementing other phy control logic to maintain the link. The following signals will be handled by the UCIe<->LUMI bridge and not exposed to LUMI. They should handled and set before the link is declaered active.
 
 - lp_state_req
 - lp_linkerror

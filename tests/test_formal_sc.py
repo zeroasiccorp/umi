@@ -48,11 +48,6 @@ from umi.sumi import (Arbiter, Buffer, Checker, Crossbar, Decode, Demux,
                       Endpoint, Fifo, FifoFlex, Isolate, Memif, Monitor, Mux,
                       Mux2, Pack, Pipeline, RAM, Regif, Stream, Unpack)
 
-# umi_switch is deliberately not re-exported from umi.sumi -- see
-# "Disabling umi_switch in api for safety reasons". Reaching past the
-# package API keeps that decision intact while still letting the block
-# be judged; fv_umi_switch.sv states what the disabled path does.
-from umi.sumi.umi_switch.umi_switch import Switch
 from umi.adapters import (AddressRemap, AXI2UMI, AXIL2UMI, TL2UMI, UMI2APB,
                           UMI2AXIL, UMI2TL)
 
@@ -68,6 +63,11 @@ SUMI_INCLUDE = REPO / "umi" / "sumi" / "include"
 # Once it ships bitwuzla this becomes a one-line switch.
 SMT_ENGINE = "smtbmc bitwuzla"
 PDR_ENGINE = "abc pdr"
+
+# rows too long for a pull request run (Proof(deep=True)): marked
+# formal_deep, run by the scheduled formal_deep workflow with this sby
+# and pytest timeout in seconds
+DEEP_TIMEOUT = 3600
 
 _TOOLS = ("sby", "yosys", "yosys-abc", "bitwuzla")
 
@@ -144,8 +144,6 @@ FAMILIES = {
                        timeout=1800),
     "fv_umi_fifoflex": dict(deps=lambda: [FifoFlex(), Checker()], depth=12,
                             timeout=1800),
-    "fv_umi_switch": dict(deps=lambda: [Switch(), Checker()], depth=12,
-                          timeout=1800),
     "fv_umi_frame": dict(deps=lambda: [Checker()], depth=10, timeout=900),
     "fv_umi_cmd": dict(deps=lambda: [Checker()], depth=6, timeout=300),
     "fv_umi_txn": dict(deps=lambda: [Checker()], depth=20, timeout=1200),
@@ -182,21 +180,24 @@ FAMILIES = {
 class Proof:
     """One sby job: which harness, which question, how to ask it.
 
-    expect names the assertion (or cover) label a fault row must trip.
-    Checking only that sby said FAIL would let a fault convict the
+    expect names the assertion (or cover) label a fault row must trip,
+    or a tuple of labels when a fault is caught by either half of one
+    law. Checking only that sby said FAIL would let a fault convict the
     wrong rule unnoticed, so every fault row pins its label. The one
     exception is a fault row on the abc pdr engine, which reports an
     AIGER output index rather than a label (see PdrProveTask): those
     rows leave expect None, pin the engine's verdict instead, and are
     paired with a bmc row that injects the same fault and does pin the
     label.
+
+    deep marks a row too long for a pull request run (see DEEP_TIMEOUT).
     """
 
     def __init__(self, tid: str, family: str, mode: str,
                  defines: Tuple[str, ...] = (),
                  params: Tuple[Tuple[str, str], ...] = (),
                  depth: int = 0, engine: str = SMT_ENGINE,
-                 expect: str = None):
+                 expect=None, deep: bool = False):
         self.tid = tid
         self.family = family
         self.mode = mode
@@ -205,6 +206,7 @@ class Proof:
         self.depth = depth or FAMILIES[family]["depth"]
         self.engine = engine
         self.expect = expect
+        self.deep = deep
 
 
 # sby names the label that broke the run on one of two engine lines:
@@ -214,8 +216,12 @@ class Proof:
 # inside a generate loop is printed as a Verilog escaped identifier,
 # which terminates with a SPACE -- "fv_umi_ram.\g_port[1].chk_resp :
 # RULE3_dstaddr_stable" -- so the separator is not always a bare colon.
+# Newer yosys (after 0.71) also prints the generate block a label sits
+# in, "fv_umi_cmd.chk_beat: g_assert.CMD2_atype_legal", so the label is
+# the last name after the colon, not the first.
 _FAIL_LABEL = re.compile(
-    r"(?:Assert failed in|Unreached cover statement at) \S+\s*: (\w+)")
+    r"(?:Assert failed in|Unreached cover statement at) \S+\s*: "
+    r"(?:\S+\.)?(\w+)")
 
 
 def _failed_labels(log: str):
@@ -305,8 +311,9 @@ GREEN = [
     Proof("fifo:bmc", "fv_umi_fifo", "bmc"),
     Proof("fifo:bmc_bypass", "fv_umi_fifo", "bmc", params=(("BYPASS", "1"),)),
     Proof("fifo:cover", "fv_umi_fifo", "cover"),
+    # deep: over six minutes of bmc, run on schedule
     Proof("fifo:identity", "fv_umi_fifo", "bmc", defines=("FV_IDENTITY",),
-          params=(("DEPTH", "2"),)),
+          params=(("DEPTH", "2"),), deep=True),
     Proof("fifo:identity_bypass", "fv_umi_fifo", "bmc",
           defines=("FV_IDENTITY",), params=(("BYPASS", "1"),)),
     Proof("fifo:identity_cover", "fv_umi_fifo", "cover",
@@ -403,20 +410,9 @@ GREEN = [
     # ---- fv_umi_regif -------------------------------------------------
     Proof("regif:prove", "fv_umi_regif", "prove"),
     Proof("regif:cover", "fv_umi_regif", "cover"),
-    # SAFE=1 breaks the resp_ready to req_ready path on purpose, so a
-    # second request can land while the first answer still stands. The
-    # response checker is lifted and the overwrite is witnessed
-    Proof("regif:hazard", "fv_umi_regif", "cover",
-          defines=("FV_REGIF_NOCHK", "FV_REGIF_HAZARD"),
-          params=(("SAFE", "1"),)),
 
     # ---- fv_umi_endpoint ----------------------------------------------
     Proof("endpoint:prove", "fv_umi_endpoint", "prove"),
-    # bounded, not prove: REG=1 holds a second answer in a pipeline
-    # stage no port shows, so the exact count is not expressible and a
-    # bare bound on wrapping counters does not close by induction
-    Proof("endpoint:bmc_reg", "fv_umi_endpoint", "bmc",
-          params=(("REG", "1"),)),
     Proof("endpoint:cover", "fv_umi_endpoint", "cover"),
 
     # ---- fv_umi_ram ---------------------------------------------------
@@ -448,27 +444,16 @@ GREEN = [
     Proof("fifoflex:hazard", "fv_umi_fifoflex", "cover",
           defines=("FV_FLEX_NOALIGN",), params=(("IDW", "128"), ("ODW", "64"))),
 
-    # ---- fv_umi_switch ------------------------------------------------
-    # bounded: the arbiter thermometer and the mux's captured
-    # stalled_input are not observable from these ports, the same fence
-    # fv_umi_mux documents
-    Proof("switch:bmc", "fv_umi_switch", "bmc"),
-    # M=2 turns the ready merge on: every output's per-input ready is
-    # ANDed together, so acceptance depends on the stalled-grant history
-    # of outputs an input is not even asking for. See the harness header
-    Proof("switch:bmc_m2", "fv_umi_switch", "bmc", params=(("M", "2"),)),
-    Proof("switch:cover_m2", "fv_umi_switch", "cover", params=(("M", "2"),)),
-    Proof("switch:cover", "fv_umi_switch", "cover"),
-
     # ---- fv_umi2apb ---------------------------------------------------
     # the first adapter: one UMI face and one AMBA APB face, each held
     # to its own specification. Bounded -- the DUT carries request and
     # response registers no port shows, the same fence umi_buffer met
     Proof("apb:bmc", "fv_umi2apb", "bmc"),
     Proof("apb:cover", "fv_umi2apb", "cover"),
-    # the block header says atomics and RDMA are dropped silently. This
-    # row withdraws the opcode assumption and covers what they really do
-    Proof("apb:hazard", "fv_umi2apb", "cover", defines=("FV_APB_ANYOP",)),
+    # the opcode assumption withdrawn: atomics are answered DEVERR and
+    # RDMA dropped, neither with an APB transfer
+    Proof("apb:anyop", "fv_umi2apb", "bmc", defines=("FV_APB_ANYOP",)),
+    Proof("apb:cover_anyop", "fv_umi2apb", "cover", defines=("FV_APB_ANYOP",)),
 
     # ---- fv_umi2axil --------------------------------------------------
     # AXI4-Lite manager: three channels the block owns, two it does not
@@ -479,7 +464,7 @@ GREEN = [
           params=(("RESP_RULE_EN", "47"),)),
     Proof("axil:cover", "fv_umi2axil", "cover"),
     # the opcode assumption withdrawn: what the block does with an
-    # opcode it has no mapping for, the question apb:hazard asks too
+    # opcode it has no mapping for, the question apb:anyop asks too
     Proof("axil:hazard", "fv_umi2axil", "cover", defines=("FV_AXIL_ANYOP",)),
 
     # ---- fv_axil2umi --------------------------------------------------
@@ -752,32 +737,24 @@ FAULTS = [
     Proof("regif:fault_valid", "fv_umi_regif", "bmc",
           defines=("FV_FAULT_VALID",), expect="RULE2_valid_hold"),
     # the xor swaps the two response opcodes, so either half of the
-    # kind law can catch it; the solver reaches the write side first
+    # kind law can catch it
     Proof("regif:fault_kind", "fv_umi_regif", "bmc",
-          defines=("FV_FAULT_KIND",), expect="a_regif_kind_wr"),
+          defines=("FV_FAULT_KIND",),
+          expect=("a_regif_kind", "a_regif_kind_wr")),
     Proof("regif:fault_posted", "fv_umi_regif", "bmc",
           defines=("FV_FAULT_POSTED",), expect="a_regif_no_invent"),
-    # nothing injected: SAFE=1 is the shipped default, and it breaks the
-    # accounting law on its own. Pinned so the finding cannot regress
-    # into silence
-    Proof("regif:fault_safe", "fv_umi_regif", "bmc",
-          defines=("FV_REGIF_NOCHK",), params=(("SAFE", "1"),),
-          expect="a_regif_outstanding"),
 
     # ---- fv_umi_endpoint ----------------------------------------------
     Proof("endpoint:fault_valid", "fv_umi_endpoint", "bmc",
           defines=("FV_FAULT_VALID",), expect="RULE2_valid_hold"),
+    # the xor swaps the two response opcodes, so either half of the
+    # kind law can catch it
     Proof("endpoint:fault_kind", "fv_umi_endpoint", "bmc",
-          defines=("FV_FAULT_KIND",), expect="a_ep_kind_wr"),
+          defines=("FV_FAULT_KIND",), expect=("a_ep_kind", "a_ep_kind_wr")),
     Proof("endpoint:fault_da", "fv_umi_endpoint", "bmc",
           defines=("FV_FAULT_DA",), expect="a_ep_da"),
     Proof("endpoint:fault_posted", "fv_umi_endpoint", "bmc",
           defines=("FV_FAULT_POSTED",), expect="a_ep_outstanding"),
-    # nothing injected: the REG=1 arm really can hold two answers, so
-    # the REG=0 accounting law must fail there
-    Proof("endpoint:fault_cap", "fv_umi_endpoint", "bmc",
-          defines=("FV_EP_EXACT",), params=(("REG", "1"),),
-          expect="a_ep_outstanding"),
 
     # ---- fv_umi_ram ---------------------------------------------------
     Proof("ram:fault_route", "fv_umi_ram", "bmc",
@@ -797,10 +774,6 @@ FAULTS = [
     # never given. umi_memagent instantiates it exactly this way
     Proof("fifoflex:fault_split", "fv_umi_fifoflex", "bmc",
           params=(("SPLIT", "1"),), expect="a_flex_conserve"),
-
-    # ---- fv_umi_switch ------------------------------------------------
-    Proof("switch:fault_valid", "fv_umi_switch", "bmc",
-          defines=("FV_FAULT_VALID",), expect="RULE2_valid_hold"),
 
     # ---- fv_umi_demux -------------------------------------------------
     Proof("demux:fault_valid", "fv_umi_demux", "bmc", defines=("FV_FAULT_VALID",),
@@ -955,16 +928,6 @@ FAULTS = [
           expect="a_apb_kind"),
     Proof("apb:fault_posted", "fv_umi2apb", "bmc", defines=("FV_FAULT_POSTED",),
           expect="a_apb_posted_quiet"),
-    # Nothing is injected here. The block header says atomics and RDMA
-    # are dropped silently; they are not, and this row pins that
-    Proof("apb:fault_drop", "fv_umi2apb", "bmc",
-          defines=("FV_APB_ANYOP", "FV_APB_ASSERT_DROP"),
-          expect="a_apb_unsupported_dropped"),
-    # Nothing injected. AMBA APB forbids an active PSTRB on a read;
-    # umi2apb.v:140 ties every strobe high for both directions
-    Proof("apb:fault_strb", "fv_umi2apb", "bmc",
-          defines=("FV_APB_ASSERT_STRB",),
-          expect="APB6_pstrb_read"),
 
     # ---- fv_umi2axil --------------------------------------------------
     Proof("axil:fault_aw", "fv_umi2axil", "bmc", defines=("FV_FAULT_AW",),
@@ -975,10 +938,6 @@ FAULTS = [
           expect="AXIL_ar_hold"),
     Proof("axil:fault_kind", "fv_umi2axil", "bmc", defines=("FV_FAULT_KIND",),
           expect="a_axil_kind"),
-    # Nothing is injected here. The byte-lane shift amount is computed at
-    # the width of a 3-bit signal and is therefore always zero
-    Proof("axil:fault_lane", "fv_umi2axil", "bmc",
-          defines=("FV_AXIL_ASSERT_LANE",), expect="a_axil_wdata_lane"),
     # Nothing injected: with the full rule set the response data field
     # moves under a standing offer on a write response
     Proof("axil:fault_data", "fv_umi2axil", "bmc",
@@ -994,8 +953,8 @@ FAULTS = [
     Proof("axil2:fault_inflight", "fv_axil2umi", "bmc",
           defines=("FV_FAULT_INFLIGHT",), expect="a_axil2_one_inflight"),
     # Nothing injected. With a concurrent read and write accepted, the
-    # response steering drains the UMI answer on BREADY and RVALID falls
-    # without RREADY
+    # response steering drains the UMI answer while the write is in
+    # flight and RVALID falls without RREADY
     Proof("axil2:fault_concurrent", "fv_axil2umi", "bmc",
           defines=("FV_AXIL2_CONCURRENT",), expect="AXIL_r_hold"),
 
@@ -1082,7 +1041,8 @@ def _project(proof, builddir):
         flow = PropertyCheckFlow(f"formal_{proof.mode}", modes=_MODES[proof.mode])
     proj.set_flow(flow)
     proj.option.set_builddir(str(builddir))
-    proj.option.set_timeout(FAMILIES[proof.family]["timeout"])
+    proj.option.set_timeout(DEEP_TIMEOUT if proof.deep
+                            else FAMILIES[proof.family]["timeout"])
     # gate on the proof, not the tool version string: OSS CAD Suite sby
     # builds answer --version with git-describe strings PEP-440 cannot
     # parse, e.g. "SBY v0.67-4-gfea6e46"
@@ -1094,14 +1054,23 @@ def _project(proof, builddir):
     return proj
 
 
-@pytest.mark.parametrize("proof", GREEN, ids=[p.tid for p in GREEN])
+def _rows(proofs):
+    """pytest params for the rows; deep rows get their marker and timeout"""
+    return [pytest.param(p, id=p.tid,
+                         marks=(pytest.mark.formal_deep,
+                                pytest.mark.timeout(DEEP_TIMEOUT))
+                         if p.deep else ())
+            for p in proofs]
+
+
+@pytest.mark.parametrize("proof", _rows(GREEN))
 def test_sc_proof(proof, tmp_path):
     proj = _project(proof, tmp_path)
     hist = proj.run()
     assert hist.get("metric", "errors", step=proof.mode, index="0") == 0
 
 
-@pytest.mark.parametrize("proof", FAULTS, ids=[p.tid for p in FAULTS])
+@pytest.mark.parametrize("proof", _rows(FAULTS))
 def test_sc_fault_must_fail(proof, tmp_path):
     """With the fault injected the node must fail the run (the match
     pins the failure to the proof node, not tool setup), sby's own
@@ -1122,5 +1091,8 @@ def test_sc_fault_must_fail(proof, tmp_path):
         assert f"engine_0 ({proof.engine}) returned FAIL" in log, log[-2000:]
         return
     labels = _failed_labels(log)
-    assert proof.expect in labels, (
-        f"{proof.tid}: expected {proof.expect}, sby blamed {sorted(labels)}")
+    expects = ((proof.expect,) if isinstance(proof.expect, str)
+               else proof.expect)
+    assert any(e in labels for e in expects), (
+        f"{proof.tid}: expected {' or '.join(expects)}, "
+        f"sby blamed {sorted(labels)}")

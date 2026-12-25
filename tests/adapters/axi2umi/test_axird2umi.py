@@ -50,7 +50,6 @@ class Env:
         dut.uhost_resp_valid.value = 0
         dut.uhost_resp_cmd.value = 0
         dut.uhost_resp_dstaddr.value = 0
-        dut.uhost_resp_srcaddr.value = 0
         dut.uhost_resp_data.value = 0
 
         # Reset sequence (active-low reset)

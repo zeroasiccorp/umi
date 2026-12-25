@@ -72,7 +72,7 @@
  * c_ram_wedge for the lock-up. The wedge cover is the one to look at:
  * it reaches a state where a request has been accepted, no port is
  * being offered an answer, and the request side has been shut for
- * several cycles. Same shape as the SAFE=1 row in fv_umi_regif.
+ * several cycles.
  *
  * BOUNDED. umi_ram is a composite: umi_mux in front, umi_memagent
  * behind it, and inside that a umi_endpoint, a umi_fifoflex and a real
@@ -148,7 +148,6 @@ module fv_umi_ram #(
     wire [N-1:0]    resp_valid;
     wire [N*CW-1:0] resp_cmd;
     wire [N*AW-1:0] resp_dstaddr;
-    wire [N*AW-1:0] resp_srcaddr;
     wire [N*DW-1:0] resp_data;
 
     // the routing convention: port i steers its answer home by setting
@@ -195,7 +194,6 @@ module fv_umi_ram #(
         .udev_resp_valid   (resp_valid),
         .udev_resp_cmd     (resp_cmd),
         .udev_resp_dstaddr (resp_dstaddr),
-        .udev_resp_srcaddr (resp_srcaddr),
         .udev_resp_data    (resp_data),
         .udev_resp_ready   (resp_ready)
     );
@@ -247,7 +245,7 @@ module fv_umi_ram #(
                 .ready   (resp_ready[i]),
                 .cmd     (resp_cmd[i*CW +: CW]),
                 .dstaddr (resp_dstaddr[i*AW +: AW]),
-                .srcaddr (resp_srcaddr[i*AW +: AW]),
+                .srcaddr ({AW{1'b0}}),
                 .data    (resp_data[i*DW +: DW])
             );
 

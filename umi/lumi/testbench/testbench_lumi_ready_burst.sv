@@ -33,7 +33,7 @@ module testbench_lumi_ready_burst;
         .umi_req_in_cmd(in_cmd), .umi_req_in_dstaddr(in_dstaddr),
         .umi_req_in_srcaddr(in_srcaddr), .umi_req_in_data(in_data),
         .umi_resp_in_valid(1'b0), .umi_resp_in_ready(), .umi_resp_in_cmd(32'b0),
-        .umi_resp_in_dstaddr(64'b0), .umi_resp_in_srcaddr(64'b0),
+        .umi_resp_in_dstaddr(64'b0),
         .umi_resp_in_data(128'b0),
         .phy_txdata(phy_data), .phy_txvld(phy_valid), .phy_txrdy(phy_ready)
     );
@@ -47,7 +47,7 @@ module testbench_lumi_ready_burst;
         .umi_req_out_srcaddr(out_srcaddr), .umi_req_out_data(out_data),
         .umi_resp_out_valid(resp_valid), .umi_resp_out_ready(1'b1),
         .umi_resp_out_cmd(), .umi_resp_out_dstaddr(),
-        .umi_resp_out_srcaddr(), .umi_resp_out_data()
+        .umi_resp_out_data()
     );
 
     function [31:0] command(input integer index);

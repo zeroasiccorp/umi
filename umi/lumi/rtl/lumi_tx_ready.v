@@ -46,7 +46,6 @@ module lumi_tx_ready
     input             umi_resp_in_valid,
     input [CW-1:0]    umi_resp_in_cmd,
     input [AW-1:0]    umi_resp_in_dstaddr,
-    input [AW-1:0]    umi_resp_in_srcaddr,
     input [DW-1:0]    umi_resp_in_data,
     output            umi_resp_in_ready,
     // phy interface
@@ -103,7 +102,7 @@ module lumi_tx_ready
         .umi_in_valid   ({umi_req_in_valid,umi_resp_in_valid}),
         .umi_in_cmd     ({umi_req_in_cmd,umi_resp_in_cmd}),
         .umi_in_dstaddr ({umi_req_in_dstaddr,umi_resp_in_dstaddr}),
-        .umi_in_srcaddr ({umi_req_in_srcaddr,umi_resp_in_srcaddr}),
+        .umi_in_srcaddr ({umi_req_in_srcaddr,{AW{1'b0}}}),
         .umi_in_data    ({umi_req_in_data,umi_resp_in_data}),
         .umi_in_ready   ({umi_req_in_ready,umi_resp_in_ready}),
 
@@ -528,9 +527,8 @@ module lumi_tx_ready
                                    (umi_out_cmd_user == umi_resp_in_cmd_user) &
                                    // Previous tx was not EOM
                                    !umi_out_cmd_eom &
-                                   // source and destination addresses are contiguous
+                                   // destination addresses are contiguous
                                    ((umi_out_dstaddr_r + (DW/8)) == umi_resp_in_dstaddr) &
-                                   ((umi_out_srcaddr_r + (DW/8)) == umi_resp_in_srcaddr) &
                                    // All byte lanes in the data are being used
                                    (umi_out_cmd_bytes == (DW/8)) &
                                    (umi_resp_in_cmd_bytes == (DW/8)) &
@@ -556,8 +554,8 @@ module lumi_tx_ready
         case ({umi_resp_in_mergeable,resp_cmd_only,resp_no_data})
             3'b100:  resp_packet_bytes[11:0] = DW/8;
             3'b010:  resp_packet_bytes[11:0] = CW/8;
-            3'b001:  resp_packet_bytes[11:0] = (AW+AW+CW)/8;
-            default: resp_packet_bytes[11:0] = (AW+AW+CW)/8 + umi_resp_in_cmd_bytes[11:0];
+            3'b001:  resp_packet_bytes[11:0] = (AW+CW)/8;
+            default: resp_packet_bytes[11:0] = (AW+CW)/8 + umi_resp_in_cmd_bytes[11:0];
         endcase
 
     //########################################
@@ -588,8 +586,11 @@ module lumi_tx_ready
     //########################################
 
     // Second step - push all to the right, this is only needed when you skip a field
+    // Responses have no srcaddr: data follows dstaddr
     assign shiftreg_in_new = (umi_req_in_mergeable | umi_resp_in_mergeable) ?
                              umi_out_data :
+                             (umi_resp_in_valid & umi_resp_in_ready) ?
+                             {umi_out_data,umi_out_dstaddr,umi_out_cmd} :
                              {umi_out_data,umi_out_srcaddr,umi_out_dstaddr,umi_out_cmd};
 
     // TX is done as lsb first

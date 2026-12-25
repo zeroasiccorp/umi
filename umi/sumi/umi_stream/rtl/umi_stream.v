@@ -106,7 +106,6 @@ module umi_stream
    reg                 resp_vld_keep;
    reg [CW-1:0]        resp_cmd_r;
    reg [AW-1:0]        resp_dstaddr_r;
-   reg [AW-1:0]        resp_srcaddr_r;
    reg [DW-1:0]        resp_data_r;
    reg [DW-1:0]        resp_data_keep;
    wire [DW-1:0]       resp_data_out;
@@ -182,13 +181,11 @@ module umi_stream
        begin
           resp_cmd_r[CW-1:0]     <= {CW{1'b0}};
           resp_dstaddr_r[AW-1:0] <= {AW{1'b0}};
-          resp_srcaddr_r[AW-1:0] <= {AW{1'b0}};
        end
      else if (umi_resp)
        begin
           resp_cmd_r[CW-1:0]     <= resp_cmd[CW-1:0];
           resp_dstaddr_r[AW-1:0] <= umi_in_srcaddr[AW-1:0];
-          resp_srcaddr_r[AW-1:0] <= {AW{1'b0}};
        end
 
    // Data storage in case ready is low
@@ -226,7 +223,7 @@ module umi_stream
    assign umi_out_valid   = devicemode ? resp_vld_out   : ~s2mm_fifo_empty;
    assign umi_out_cmd     = devicemode ? resp_cmd_r     : s2mm_cmd;
    assign umi_out_dstaddr = devicemode ? resp_dstaddr_r : s2mm_dstaddr;
-   assign umi_out_srcaddr = devicemode ? resp_srcaddr_r : s2mm_srcaddr;
+   assign umi_out_srcaddr = devicemode ? {AW{1'b0}} : s2mm_srcaddr; // responses have no srcaddr
    assign umi_out_data    = devicemode ? resp_data_out  : s2mm_fifo_dout[DW-1:0];
 
    //###################################################

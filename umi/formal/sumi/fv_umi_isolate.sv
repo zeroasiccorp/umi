@@ -98,8 +98,9 @@ module fv_umi_isolate #(
     (* anyseq *) wire f_glitch;
 
 `ifdef FV_FAULT_PASS
-    // a wire that does not survive the transparent path
-    wire [DW-1:0] obs_data = umi_data_iso ^ {DW{f_glitch}};
+    // a wire that does not survive the transparent path (only while
+    // isolate is low, so the fault cannot trip the clamp law instead)
+    wire [DW-1:0] obs_data = umi_data_iso ^ {DW{f_glitch & ~isolate}};
 `else
     wire [DW-1:0] obs_data = umi_data_iso;
 `endif

@@ -62,7 +62,7 @@ module tl2umi #(
     output reg [63:0] tl_d_data,
     output            tl_d_corrupt,
 
-    // Host port (per clink)
+    // Host port
     output            uhost_req_valid,
     output [CW-1:0]   uhost_req_cmd,
     output [AW-1:0]   uhost_req_dstaddr,
@@ -73,7 +73,6 @@ module tl2umi #(
     input             uhost_resp_valid,
     input [CW-1:0]    uhost_resp_cmd,
     input [AW-1:0]    uhost_resp_dstaddr,
-    input [AW-1:0]    uhost_resp_srcaddr,
     input [DW-1:0]    uhost_resp_data,
     output            uhost_resp_ready
 );
@@ -92,7 +91,6 @@ module tl2umi #(
     wire            fifoflex2dataag_resp_valid;
     wire [CW-1:0]   fifoflex2dataag_resp_cmd;
     wire [AW-1:0]   fifoflex2dataag_resp_dstaddr;
-    wire [AW-1:0]   fifoflex2dataag_resp_srcaddr;
     wire [63:0]     fifoflex2dataag_resp_data;
     wire            fifoflex2dataag_resp_ready;
 
@@ -115,7 +113,7 @@ module tl2umi #(
         .umi_in_valid   (uhost_resp_valid),
         .umi_in_cmd     (uhost_resp_cmd),
         .umi_in_dstaddr (uhost_resp_dstaddr),
-        .umi_in_srcaddr (uhost_resp_srcaddr),
+        .umi_in_srcaddr ({AW{1'b0}}),
         .umi_in_data    (uhost_resp_data),
         .umi_in_ready   (uhost_resp_ready),
 
@@ -125,7 +123,7 @@ module tl2umi #(
         .umi_out_valid  (fifoflex2dataag_resp_valid),
         .umi_out_cmd    (fifoflex2dataag_resp_cmd),
         .umi_out_dstaddr(fifoflex2dataag_resp_dstaddr),
-        .umi_out_srcaddr(fifoflex2dataag_resp_srcaddr),
+        .umi_out_srcaddr(),
         .umi_out_data   (fifoflex2dataag_resp_data),
         .umi_out_ready  (fifoflex2dataag_resp_ready),
 
@@ -137,7 +135,6 @@ module tl2umi #(
     wire            dataag_out_resp_valid;
     wire [CW-1:0]   dataag_out_resp_cmd;
     wire [AW-1:0]   dataag_out_resp_dstaddr;
-    wire [AW-1:0]   dataag_out_resp_srcaddr;
     wire [63:0]     dataag_out_resp_data;
     wire            dataag_out_resp_ready;
 
@@ -152,14 +149,14 @@ module tl2umi #(
         .umi_in_valid       (fifoflex2dataag_resp_valid),
         .umi_in_cmd         (fifoflex2dataag_resp_cmd),
         .umi_in_dstaddr     (fifoflex2dataag_resp_dstaddr),
-        .umi_in_srcaddr     (fifoflex2dataag_resp_srcaddr),
+        .umi_in_srcaddr     ({AW{1'b0}}),
         .umi_in_data        (fifoflex2dataag_resp_data),
         .umi_in_ready       (fifoflex2dataag_resp_ready),
 
         .umi_out_valid      (dataag_out_resp_valid),
         .umi_out_cmd        (dataag_out_resp_cmd),
         .umi_out_dstaddr    (dataag_out_resp_dstaddr),
-        .umi_out_srcaddr    (dataag_out_resp_srcaddr),
+        .umi_out_srcaddr    (),
         .umi_out_data       (dataag_out_resp_data),
         .umi_out_ready      (dataag_out_resp_ready)
     );

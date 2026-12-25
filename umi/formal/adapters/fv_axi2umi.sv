@@ -157,7 +157,6 @@ module fv_axi2umi #(
     (* anyseq *) wire          resp_valid;
     (* anyseq *) wire [CW-1:0] resp_cmd;
     (* anyseq *) wire [AW-1:0] resp_dstaddr;
-    (* anyseq *) wire [AW-1:0] resp_srcaddr;
     (* anyseq *) wire [DW-1:0] resp_data;
 
     wire awready, wready, arready;
@@ -198,7 +197,7 @@ module fv_axi2umi #(
         .uhost_req_dstaddr (req_dstaddr), .uhost_req_srcaddr (req_srcaddr),
         .uhost_req_data (req_data), .uhost_req_ready (req_ready),
         .uhost_resp_valid (resp_valid), .uhost_resp_cmd (resp_cmd),
-        .uhost_resp_dstaddr (resp_dstaddr), .uhost_resp_srcaddr (resp_srcaddr),
+        .uhost_resp_dstaddr (resp_dstaddr),
         .uhost_resp_data (resp_data), .uhost_resp_ready (resp_ready)
     );
 
@@ -317,7 +316,7 @@ module fv_axi2umi #(
         .clk (clk), .nreset (nreset),
         .valid (resp_valid), .ready (resp_ready),
         .cmd (resp_cmd), .dstaddr (resp_dstaddr),
-        .srcaddr (resp_srcaddr), .data (resp_data)
+        .srcaddr ({AW{1'b0}}), .data (resp_data)
     );
 
     // ----------------------------------------------------------------

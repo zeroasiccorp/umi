@@ -39,11 +39,11 @@ test = [
     "pytest-xdist == 3.8.0",
     "pytest-timeout == 2.4.0",
     "flake8 == 7.3.0",
-    "switchboard-hw==0.3.4",
+    "switchboard-hw>=0.3.6",
     "cocotb==2.1.0",
     "cocotb-bus==0.3.0",
     "cocotbext-axi==0.1.28",
-    "cocotbext-umi==0.0.5",
+    "cocotbext-umi>=0.0.6",
     "cocotbext-apb==0.11.0"
 ]
 
@@ -57,14 +57,13 @@ markers = [
     "eda: this test requires EDA tools installed to run",
     "switchboard: this test requires switchboard to run",
     "cocotb: this test requires cocotb to run",
-    "formal: this test requires SymbiYosys (sby) to run"
+    "formal: this test requires SymbiYosys (sby) to run",
+    "formal_deep: long formal row, run by the scheduled formal_deep workflow"
 ]
 pythonpath = [
     "tests"
 ]
 testpaths = [
-    "tests",
-    "umi/sumi/tests",
-    "umi/lumi/tests"
+    "tests"
 ]
 timeout = "360"

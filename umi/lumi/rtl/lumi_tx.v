@@ -47,7 +47,6 @@ module lumi_tx
     input             umi_resp_in_valid,
     input [CW-1:0]    umi_resp_in_cmd,
     input [AW-1:0]    umi_resp_in_dstaddr,
-    input [AW-1:0]    umi_resp_in_srcaddr,
     input [DW-1:0]    umi_resp_in_data,
     output            umi_resp_in_ready,
     // phy interface
@@ -189,7 +188,7 @@ module lumi_tx
    //########################################
    //# Credit management
    //########################################
-   // credit counters store the number of transmitted bytes in units of CLINK width
+   // credit counters store the number of transmitted bytes in units of the phy width
 
    always @(posedge clk or negedge nreset)
      if (~nreset)
@@ -281,7 +280,8 @@ module lumi_tx
     .umi_in_ready      ({umi_req_ready,umi_resp_ready}),
     .umi_in_valid      ({umi_req_in_gated,umi_resp_in_gated}),
     .umi_in_cmd        ({umi_req_in_cmd,umi_resp_in_cmd}),
-    .umi_in_\(.*\)addr ({umi_req_in_\1addr,umi_resp_in_\1addr}),
+    .umi_in_srcaddr    ({umi_req_in_srcaddr,{AW{1'b0}}}),
+    .umi_in_dstaddr    ({umi_req_in_dstaddr,umi_resp_in_dstaddr}),
     .umi_in_data       ({umi_req_in_data,umi_resp_in_data}),
     );*/
 
@@ -300,12 +300,12 @@ module lumi_tx
            // Inputs
            .clk                 (clk),
            .nreset              (nreset),
-           .arbmode             (2'b00),
-           .arbmask             ({2{1'b0}}),
+           .arbmode             (2'b00),                 // Templated
+           .arbmask             ({2{1'b0}}),             // Templated
            .umi_in_valid        ({umi_req_in_gated,umi_resp_in_gated}), // Templated
            .umi_in_cmd          ({umi_req_in_cmd,umi_resp_in_cmd}), // Templated
            .umi_in_dstaddr      ({umi_req_in_dstaddr,umi_resp_in_dstaddr}), // Templated
-           .umi_in_srcaddr      ({umi_req_in_srcaddr,umi_resp_in_srcaddr}), // Templated
+           .umi_in_srcaddr      ({umi_req_in_srcaddr,{AW{1'b0}}}), // Templated
            .umi_in_data         ({umi_req_in_data,umi_resp_in_data}), // Templated
            .umi_out_ready       (lumi_txrdy & ~(|crdt_updt_send))); // Templated
 
@@ -423,7 +423,7 @@ module lumi_tx
    assign byterate[$clog2(DW+AW+AW+CW)-1:0] = {{($clog2(DW+AW+AW+CW)-8){1'b0}},iowidth[7:0]};
 
    //########################################
-   //# FLOW CONTROL - currently not affected by CLINK RX ready.
+   //# FLOW CONTROL - currently not affected by the phy RX ready.
    // No point in fixing since we will move to credit based FC.
    //########################################
 
@@ -529,10 +529,12 @@ module lumi_tx
                     .command            (umi_resp_in_cmd[CW-1:0])); // Templated
 
    // Second step - push all to the right, this is only needed when you skip a field
-   assign shiftreg_in_new = {umi_out_data,umi_out_srcaddr,umi_out_dstaddr,umi_muxed_cmd};
+   // Responses have no srcaddr: data follows dstaddr
+   assign shiftreg_in_new = umi_resp_in_gated ?
+                            {{AW{1'b0}},umi_out_data,umi_out_dstaddr,umi_muxed_cmd} :
+                            {umi_out_data,umi_out_srcaddr,umi_out_dstaddr,umi_muxed_cmd};
 
    // Third step - only send the required number of bits
-   // TODO - do not send SA for responses
    assign req_cmd_only  = req_cmd_invalid    |
                           req_cmd_link       |
                           req_cmd_link_resp  ;
@@ -581,13 +583,14 @@ module lumi_tx
          end
        2'b01:
          begin
-            valid_start_value_resp = {{(AW+AW+CW)/8{1'b1}},{DW/8{1'b0}}};
-            resp_packet_bytes[11:0] = (AW+AW+CW)/8;
+            valid_start_value_resp = {{(AW+CW)/8{1'b1}},{(DW+AW)/8{1'b0}}};
+            resp_packet_bytes[11:0] = (AW+CW)/8;
          end
        default:
          begin
-            valid_start_value_resp = {{(AW+AW+CW)/8{1'b1}},~({DW/8{1'b1}}>>cmd_resp_bytes[11:0])};
-            resp_packet_bytes[11:0] = (AW+AW+CW)/8 + cmd_resp_bytes[11:0];
+            valid_start_value_resp = {{(AW+CW)/8{1'b1}},~({DW/8{1'b1}}>>cmd_resp_bytes[11:0]),
+                                      {AW/8{1'b0}}};
+            resp_packet_bytes[11:0] = (AW+CW)/8 + cmd_resp_bytes[11:0];
          end
      endcase
 

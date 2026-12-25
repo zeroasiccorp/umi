@@ -24,7 +24,7 @@
 module lumi_rx_ready
   #(parameter TARGET = "DEFAULT",                         // implementation target
     // for development only (fixed )
-    parameter IOW = 64,                                   // clink rx/tx width
+    parameter IOW = 64,                                   // phy rx/tx width
     parameter DW = 256,                                   // umi data width
     parameter CW = 32,                                    // umi data width
     parameter AW = 64                                     // address width
@@ -45,7 +45,6 @@ module lumi_rx_ready
     // Write/Response
     output [CW-1:0]   umi_resp_out_cmd,
     output [AW-1:0]   umi_resp_out_dstaddr,
-    output [AW-1:0]   umi_resp_out_srcaddr,
     output [DW-1:0]   umi_resp_out_data,  // link data pads
     output            umi_resp_out_valid, // valid for fifo
     input             umi_resp_out_ready, // flow control from fifo
@@ -281,7 +280,8 @@ module lumi_rx_ready
 
     assign rxtype = (rxhdr_sample & rxvalid) ? {rxcmd_response, rxcmd_request} : rxtype_next;
 
-    assign full_hdr_size = (CW+AW+AW)/8;
+    // responses have no srcaddr
+    assign full_hdr_size = rxcmd_response ? (CW+AW)/8 : (CW+AW+AW)/8;
 
     always @(*)
         case ({rx_cmd_only,rx_no_data})
@@ -409,7 +409,6 @@ module lumi_rx_ready
 
     assign umi_resp_out_cmd     = cmd_metadata;
     assign umi_resp_out_dstaddr = dstaddr_metadata;
-    assign umi_resp_out_srcaddr = srcaddr_metadata;
     assign umi_resp_out_data    = umi_data[DW-1:0];
     assign umi_resp_out_valid   = umi_out_valid & rxtype[1];
 

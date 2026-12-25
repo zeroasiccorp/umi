@@ -1,0 +1,41 @@
+import pytest
+
+from siliconcompiler import Sim
+from siliconcompiler.targets.dvflow_cocotb import dvflow_cocotb
+
+from umi.adapters.umi_address_remap.umi_address_remap import AddressRemap
+
+from cocotb_utils import CocotbSimEnv
+
+
+class TbDesign(CocotbSimEnv):
+
+    def __init__(self):
+        super().__init__(
+            name="tb_umi_address_remap",
+            topmodule="umi_address_remap",
+            files=[
+                "adapters/umi_address_remap/test_umi_address_remap_directed.py",
+                "adapters/umi_address_remap/test_umi_address_remap_random.py",
+            ],
+            dep=[AddressRemap()]
+        )
+
+
+@pytest.mark.cocotb
+@pytest.mark.parametrize("simulator", ["icarus", "verilator"])
+def test_umi_address_remap(simulator, output_wave=False):
+    project = Sim(TbDesign())
+    project.add_fileset("testbench.cocotb")
+
+    dvflow_cocotb(
+        project=project,
+        trace=output_wave,
+        timescale=("1ns", "1ps"),
+        seed=None
+    )
+
+    project.set_flow(f"{simulator}cocotbdvflow")
+
+    project.run()
+    project.summary()
