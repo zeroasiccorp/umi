@@ -145,7 +145,11 @@ The table below documents all UMI message types. CMD[4:0] is the UMI opcode defi
 
 ### 3.3.1 Source Address and Destination Address (SA[63:0], DA[63:0])
 
-The destination address (DA) specifies the target address of a request or response message. For requests, the DA field is the full device address to access. For responses, the DA field returned is a copy of the requester SA field.  The SA field can be a full address (32/64 bits) or a partial routing address and a set of optional [UMI signal layer](#UMI-Signal-layer) controls needed to drive the interconnect network.
+For an addressed request, DA is the full device address to access. Section [3.2.3](#323-message-types) lists the fields carried by each message type.
+
+* For REQ_RD, REQ_WR and REQ_ATOMIC, the request SA becomes the response DA. SA can be a full address (32/64 bits) or a partial routing address with optional [SUMI](#4-signal-umi-layer-sumi) controls.
+* For REQ_RDMA, SA is the full destination address of the subsequent REQ_WRPOSTED (see 3.4.5).
+* REQ_WRPOSTED carries SA even though it has no response. When splitting or merging posted writes, the same address rules apply as for REQ_WR (see 4.1.1 and 4.1.2).
 
 Responses do not have the SA field. A SUMI response interface has no SA bus (see 4.3), and LUMI does not transmit an SA field in response packets (see 5.3).
 
@@ -485,6 +489,8 @@ Rules:
 7. SA_out := SA_in\[0\].  Applies only to merged requests.
 8. LEN_out := sum(LEN_in\[0:N-1\])+N-1.
 9. EOM_out := EOM_in\[N-1\].
+
+For example, consider two 16-byte REQ_WRPOSTED packets that meet the other merge conditions. If the first has DA=0x1000 and SA=0x4000, the second must have DA=0x1010 and SA=0x4010 to merge. Keeping SA at 0x4000 would violate rule 6. Splitting the merged packet at the original 16-byte boundary would reconstruct SA=0x4010 for the second packet.
 
 ### 4.2 Handshake Protocol
 
