@@ -49,7 +49,7 @@ holding the violating values. Open the row *before* the one the log names.
 | `sumi/fv_umi_monitor` | `umi_monitor` | the passive tap reports a transfer on exactly the cycles README 4.2 rule 1 defines one | 4 | 1 |
 | `sumi/fv_umi_fifo` | `umi_fifo` | handshake and carriage over both the stored and bypass paths: nothing dropped, duplicated, invented or reordered (bounded, clocks tied) | 7 | 4 |
 | `sumi/fv_umi_stream` | `umi_stream` | a legal handshake on all four faces at once, the two UMI and the two USI (bounded, clocks tied) | 2 | 4 |
-| `sumi/fv_umi_memif` | `umi_memif` | the nine atomic operations against their arithmetic, and the arm that resolves an undefined ATYPE | 2 | 4 |
+| `sumi/fv_umi_memif` | `umi_memif` | the nine atomic operations against their arithmetic, and the arm that resolves an undefined ATYPE | 2 | 5 |
 | `sumi/fv_umi_regif` | `umi_regif` | the register interface answers the right kind of request and keeps the response handshake (any request, any reg_ready stall) | 4 | 3 |
 | `sumi/fv_umi_endpoint` | `umi_endpoint` | request to memory operation to response for requests of one device access: one memory op per request, the right response kind, back to the requester, and the answers owed are accounted for (split requests: `tests/sumi/test_endpoint_testbench.py`) | 2 | 4 |
 | `sumi/fv_umi_ram` | `umi_ram` | an answer is only offered to a port whose id bit it carries; the response channel's rule 3 failure is pinned (bounded) | 3 | 2 |
@@ -60,13 +60,13 @@ holding the violating values. Open the row *before* the one the log names.
 | `adapters/fv_umi2apb` | `umi2apb` | the AMBA APB requester face (phase order, hold, payload stability, and PSTRB inactive on a read) and the SUMI response the block builds for the request it served; atomics and RDMA never reach the bus (bounded) | 4 | 4 |
 | `adapters/fv_umi2axil` | `umi2axil` | the AXI4-Lite manager face: VALID hold and payload stability on the three channels the block owns, and write data in the byte lanes its address selects, against a completer model that answers only what it was asked (bounded) | 3 | 5 |
 | `adapters/fv_axil2umi` | `axil2umi` | the same AXI4-Lite law set from the subordinate side -- B and R asserted, AW/W/AR assumed -- plus the SUMI request channel the block drives (bounded) | 3 | 5 |
-| `adapters/fv_axi2umi` | `axi2umi` | the AXI4 subordinate face including the burst obligations AXI4-Lite does not have: RID held across a burst, RLAST on beat ARLEN+1 and nowhere else (bounded) | 4 | 5 |
+| `adapters/fv_axi2umi` | `axi2umi` | the AXI4 subordinate face including the burst obligations AXI4-Lite does not have: RID held across a burst, RLAST on beat ARLEN+1 and nowhere else, no read data before its AR is accepted, and one read at a time (bounded) | 3 | 6 |
 | `adapters/fv_tl2umi` | `tl2umi` | the TileLink-UL subordinate D channel: response-opcode legality, and that D holds still once offered -- which TileLink does not require, so it is claimed as a block property. The manager is held only to the TL-UL request rules it really has. The D-to-A correspondence laws are written but not proven -- see the harness header (bounded) | 2 | 3 |
 | `adapters/fv_umi2tl` | `umi2tl` | the TileLink-UL manager A channel: opcode legality, address alignment, and that A holds still once offered -- a block property, not a TileLink rule; the size/mask consistency rule is pinned as a failure (bounded) | 2 | 3 |
 | `adapters/fv_umi_address_remap` | `umi_address_remap` | local traffic leaves its address untouched, only DSTADDR may change, and the output channel keeps the handshake (unbounded) | 3 | 3 |
 | `adapters/fv_umi_data_aggregator` | `umi_data_aggregator` | a merged output carries the address of the first beat that went into it, and the output channel keeps the handshake. Byte conservation is not asserted -- see the harness header (bounded) | 2 | 2 |
 
-130 green rows and 130 fault rows, 260 in all, over 29 harnesses.
+129 green rows and 130 fault rows, 259 in all, over 29 harnesses.
 `fifo:identity` is marked `formal_deep`: it runs in the scheduled
 Formal Deep workflow, not on pull requests.
 
@@ -85,7 +85,7 @@ its ASSUME face is not covered (see the scope note below).
 
 Seven blocks do not satisfy a law a reader would expect, and each such
 law has a row that REQUIRES the failure so it cannot regress into
-silence -- eight rows over the seven blocks. Nothing is injected on
+silence -- seven rows over the seven blocks. Nothing is injected on
 any of them: the shipped configuration is the subject.
 
 | row | what it requires to fail | why |
@@ -94,7 +94,6 @@ any of them: the shipped configuration is the subject.
 | `fifoflex:fault_split` | `a_flex_conserve` | at `SPLIT=1`, the arm `umi_memagent` instantiates, more bytes are delivered than were accepted |
 | `axil:fault_data` | `RULE3_data_stable` | `udev_resp_data` is driven by `axi_rdata` with no term selecting the live response channel, so on a write response the UMI payload moves under a standing offer |
 | `axil2:fault_concurrent` | `AXIL_r_hold` | `axi_awready` and `axi_arready` are the same expression, so a manager raising AWVALID and ARVALID together has both accepted on one edge; the response steering then drains the UMI answer on BREADY and RVALID falls without RREADY |
-| `axi:fault_multi` | `AXI_r_id` | one `ar_id` register and no burst term on `s_axi_arready`, so a second read burst accepted while the first is still returning overwrites RID under a standing RVALID -- against the block's own claim that RID is "held constant for all beats" |
 | `axi:fault_burst` | `AXI_rlast_count` | RLAST is copied from the UMI response EOM with no beat counter, so a device that miscounts produces an AXI protocol violation at this block's output rather than a UMI error |
 | `tlm:fault_mask` | `TL_a_mask_size` | a one-byte request takes the `req_bytes == 1` arm of the size/mask table, which sets `a_size` to 1 -- two bytes -- beside a mask enabling a single lane, so `countones(a_mask)` is 1 where TileLink requires 2 |
 | `remap:fault_cfg` | `RULE3_dstaddr_stable` | DSTADDR is a combinational function of `chipid`, the remap table and the `set_dstaddress_*` pins, so an integrator that moves any of them while a beat is standing unaccepted moves the payload under a standing VALID |

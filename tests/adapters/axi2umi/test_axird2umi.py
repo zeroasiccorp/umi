@@ -152,6 +152,62 @@ async def basic_test(
     await ClockCycles(dut.clk, 10)
 
 
+@cocotb.test(timeout_time=10, timeout_unit="ms")
+@cocotb.parametrize(
+    resp_valid_gen=[None, generators.random_toggle_generator()],
+    req_ready_gen=[None, generators.random_toggle_generator()]
+)
+async def overlapping_reads_test(dut, resp_valid_gen=None, req_ready_gen=None):
+    """Bursts issued together, each with its own ARID, return their own data."""
+
+    ####################################
+    # Setup test
+    ####################################
+
+    Clock(dut.clk, 1, unit="ns").start()
+
+    env = Env(dut)
+    await env.setup()
+
+    sumi_req_monitor = SumiMonitor(entity=dut, name="uhost_req", clock=dut.clk)
+
+    if req_ready_gen is None:
+        dut.uhost_req_ready.value = 1
+    else:
+        BitDriver(signal=dut.uhost_req_ready, clk=dut.clk).start(generator=req_ready_gen)
+
+    sumi_resp_driver = SumiDriver(
+        entity=dut, name="uhost_resp", clock=dut.clk, valid_generator=resp_valid_gen
+    )
+
+    umi_memory = UmiMemoryDevice(
+        monitor=sumi_req_monitor,
+        driver=sumi_resp_driver,
+        log=dut._log
+    )
+
+    ####################################
+    # Run test
+    ####################################
+
+    reads = []
+    for i in range(8):
+        addr = 0x1000 * (i + 1)
+        expected_data = random.randbytes(64)
+        umi_memory.write(addr, expected_data)
+        # The AXI master gives each read a free ARID and checks RID and RLAST
+        task = cocotb.start_soon(env.axi_master.read(addr, len(expected_data)))
+        reads.append((addr, expected_data, task))
+
+    for addr, expected_data, task in reads:
+        resp = await task
+        assert resp.resp == AxiResp.OKAY, f"Read of 0x{addr:x} expected OKAY, got {resp.resp}"
+        assert bytes(resp.data) == expected_data, (
+            f"Read of 0x{addr:x} data mismatch: "
+            f"expected {expected_data.hex()}, got {bytes(resp.data).hex()}"
+        )
+
+
 class TbDesign(CocotbSimEnv):
 
     def __init__(self):

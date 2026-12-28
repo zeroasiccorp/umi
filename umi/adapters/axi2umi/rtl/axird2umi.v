@@ -48,8 +48,8 @@
  *   - ARLOCK (exclusive/locked access) - signal present but ignored
  *   - ARCACHE (memory attributes) - signal present but ignored
  *   - ARPROT[2] (instruction/data) - only ARPROT[1:0] used
- *   - Multiple outstanding read transactions (ar_id is overwritten on
- *     each new AR handshake)
+ *   - Multiple outstanding read transactions (ARREADY is low until the
+ *     read in flight has returned its last beat)
  *
  * Response Mapping:
  *   - RDATA driven by UMI response data
@@ -58,7 +58,10 @@
  *   - RID held constant for all beats (latched from ARID on AR handshake)
  *
  * Protocol Notes:
- *   - No FSM; AR-to-UMI-REQ and UMI-RESP-to-R paths are combinational
+ *   - No FSM; the UMI-RESP-to-R path is combinational
+ *   - AR is registered: a UMI device may answer a read before it accepts
+ *     the request (umi_endpoint does on a multi-beat read), and AXI
+ *     allows no read data before the AR handshake
  *   - Single outstanding read transaction supported
  *   - EOM is always set on the request since the full burst is one UMI
  *     transaction
@@ -130,7 +133,14 @@ module axird2umi #(
   //####################################
   // Registers
   //####################################
+  reg           read_in_flight; // AR accepted, last R beat not yet returned
+  reg           req_pending;    // UMI request not yet accepted
   reg [IDW-1:0] ar_id;
+  reg [AW-1:0]  ar_addr;
+  reg [7:0]     ar_len;
+  reg [2:0]     ar_size;
+  reg [1:0]     ar_prot;
+  reg [3:0]     ar_qos;
 
   //####################################
   // Wires
@@ -143,25 +153,49 @@ module axird2umi #(
   assign ar_fire = s_axi_arvalid & s_axi_arready;
 
   always @(posedge clk)
-    ar_id <= (ar_fire) ? s_axi_arid : ar_id;
+    if (ar_fire) begin
+      ar_id[IDW-1:0]  <= s_axi_arid[IDW-1:0];
+      ar_addr[AW-1:0] <= s_axi_araddr[AW-1:0];
+      ar_len[7:0]     <= s_axi_arlen[7:0];
+      ar_size[2:0]    <= s_axi_arsize[2:0];
+      ar_prot[1:0]    <= s_axi_arprot[1:0];
+      ar_qos[3:0]     <= s_axi_arqos[3:0];
+    end
+
+  // One read at a time: ar_id is the RID of every beat until RLAST
+  always @(posedge clk or negedge nreset)
+    if (~nreset)
+      read_in_flight <= 1'b0;
+    else if (ar_fire)
+      read_in_flight <= 1'b1;
+    else if (s_axi_rvalid & s_axi_rready & s_axi_rlast)
+      read_in_flight <= 1'b0;
+
+  always @(posedge clk or negedge nreset)
+    if (~nreset)
+      req_pending <= 1'b0;
+    else if (ar_fire)
+      req_pending <= 1'b1;
+    else if (uhost_req_ready)
+      req_pending <= 1'b0;
 
   //####################################
   // Data path
   //####################################
 
-  assign uhost_req_valid = s_axi_arvalid;
-  assign s_axi_arready = uhost_req_ready;
+  assign s_axi_arready = ~(read_in_flight | req_pending);
+  assign uhost_req_valid = req_pending;
 
   umi_pack #(
     .CW(CW)
   ) u_umi_pack (
     // Command inputs
     .cmd_opcode         (UMI_REQ_READ),
-    .cmd_size           (s_axi_arsize),
-    .cmd_len            (s_axi_arlen),
+    .cmd_size           (ar_size),
+    .cmd_len            (ar_len),
     .cmd_atype          (8'h00),
-    .cmd_prot           (s_axi_arprot[1:0]),
-    .cmd_qos            (s_axi_arqos),
+    .cmd_prot           (ar_prot),
+    .cmd_qos            (ar_qos),
     .cmd_eom            (1'b1),
     .cmd_eof            (1'b0),
     .cmd_user           (2'b00),
@@ -173,7 +207,7 @@ module axird2umi #(
     .packet_cmd         (uhost_req_cmd)
   );
 
-  assign uhost_req_dstaddr = {s_axi_araddr[AW-1:STRB_LOG2], {STRB_LOG2{1'b0}}};
+  assign uhost_req_dstaddr = {ar_addr[AW-1:STRB_LOG2], {STRB_LOG2{1'b0}}};
   assign uhost_req_srcaddr = hostaddr;
   assign uhost_req_data = {DW{1'b0}};
 
