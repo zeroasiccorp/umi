@@ -485,8 +485,6 @@ GREEN = [
     # the EOM integration condition withdrawn: what a device that
     # miscounts its beats does to the AXI face
     Proof("axi:hazard", "fv_axi2umi", "cover", defines=("FV_AXI_ANYEOM",)),
-    # a second read burst accepted while the first is still returning
-    Proof("axi:hazard_multi", "fv_axi2umi", "cover", defines=("FV_AXI_MULTI",)),
 
     # ---- fv_tl2umi ----------------------------------------------------
     # TileLink-UL subordinate: the D channel must carry the source and
@@ -969,10 +967,10 @@ FAULTS = [
     # RLAST, so a device that miscounts breaks AXI at this output
     Proof("axi:fault_burst", "fv_axi2umi", "bmc", defines=("FV_AXI_ANYEOM",),
           expect="AXI_rlast_count"),
-    # Nothing injected. One ar_id register, no gating on arready, so a
-    # second burst overwrites RID while the first is still standing
-    Proof("axi:fault_multi", "fv_axi2umi", "bmc", defines=("FV_AXI_MULTI",),
-          expect="AXI_r_id"),
+    Proof("axi:fault_early", "fv_axi2umi", "bmc", defines=("FV_FAULT_EARLY",),
+          expect="AXI_r_after_ar"),
+    Proof("axi:fault_oneread", "fv_axi2umi", "bmc",
+          defines=("FV_FAULT_ONEREAD",), expect="a_axi_one_read"),
 
     # ---- fv_tl2umi ----------------------------------------------------
     Proof("tl:fault_d", "fv_tl2umi", "bmc", defines=("FV_FAULT_D",),

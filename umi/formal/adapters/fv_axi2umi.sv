@@ -33,9 +33,14 @@
  *     AXI_r_data / AXI_r_id /        one label per R payload field, so
  *     AXI_r_resp / AXI_r_last        a fault row names which one moved
  *     AXI_rid_match                  RID is the ARID of the burst being
- *                                    returned (axird2umi.v:185)
+ *                                    returned (axird2umi.v:218)
+ *     AXI_r_after_ar                 no R beat before the AR handshake of
+ *                                    the read it answers
  *     AXI_rlast_count                RLAST lands on beat ARLEN+1 and
  *                                    nowhere else
+ *     a_axi_one_read                 no AR is accepted while a burst is
+ *                                    still returning -- a property of this
+ *                                    block, AXI4 allows several
  *
  *   assumed (the manager is the source)
  *     m_axi_aw_* / m_axi_w_* / m_axi_ar_*   the same rule, other side
@@ -45,8 +50,8 @@
  * ARLEN+1 read beats with RLAST on the last one, and nothing about the
  * R channel handshake enforces that. axird2umi does not count them:
  *
- *     assign s_axi_rvalid = uhost_resp_valid;      // :182
- *     assign s_axi_rlast  = uhost_resp_cmd[UMI_EOM_BIT];  // :188
+ *     assign s_axi_rvalid = uhost_resp_valid;      // :215
+ *     assign s_axi_rlast  = uhost_resp_cmd[UMI_EOM_BIT];  // :221
  *
  * RLAST is whatever EOM the UMI device set. The block header says so
  * plainly -- "The UMI endpoint is responsible for returning one
@@ -60,7 +65,7 @@
  * SAYS ANYTHING. m_axi_resp_eom constrains resp_cmd[UMI_EOM_BIT], the
  * device's own bit and free stimulus here. It would be one assign
  * shorter to write it on s_axi_rlast instead -- the two are separated
- * only by axird2umi.v:188 -- and that version is worthless: the
+ * only by axird2umi.v:221 -- and that version is worthless: the
  * assertion would then repeat the assumption word for word and hold
  * whatever the block did with the bit in between. Inverting that
  * assign is caught on axi:bmc, which is the check that the law still
@@ -74,11 +79,11 @@
  *
  * WHAT IS PROVEN ON THE UMI SIDE:
  *   RULE2_valid_hold / RULE3_*_stable  the UMI request channel this
- *                     block drives. On the read path that channel is a
- *                     direct passthrough of the AR channel
- *                     (axird2umi.v:153-154), so the proof is that AXI
- *                     source stability really does carry across into
- *                     README 4.2 rule 3.
+ *                     block drives. The read path registers AR and offers
+ *                     the request from there (axird2umi.v:186-187), so the
+ *                     proof is that the next AR never overwrites a request
+ *                     still standing, README 4.2 rule 3 -- not even when
+ *                     the device answered all of it before accepting it.
  *
  * NOT PROVEN HERE. The write path's beat accounting (axiwr2umi.v:297
  * onward) is a state machine over WSTRB and burst length; it wants the
@@ -103,9 +108,10 @@
  *   axi:fault_b          must FAIL, AXI_b_hold
  *   axi:fault_burst      must FAIL, AXI_rlast_count. Nothing injected --
  *                        the device miscounts and the block passes it on
- *   axi:hazard_multi     a second AR while a burst returns: witness
- *   axi:fault_multi      must FAIL, AXI_r_id. Nothing injected --
- *                        the single ar_id register is overwritten
+ *   axi:fault_early      must FAIL, AXI_r_after_ar (an R beat observed
+ *                        with no read open)
+ *   axi:fault_oneread    must FAIL, a_axi_one_read (ARREADY observed high
+ *                        while a burst is returning)
  *
  ******************************************************************************/
 
@@ -223,6 +229,18 @@ module fv_axi2umi #(
     wire obs_bvalid = bvalid & ~f_glitch;
 `else
     wire obs_bvalid = bvalid;
+`endif
+
+`ifdef FV_FAULT_EARLY
+    wire obs_rvalid = rvalid | f_glitch;
+`else
+    wire obs_rvalid = rvalid;
+`endif
+
+`ifdef FV_FAULT_ONEREAD
+    wire obs_arready = arready | f_glitch;
+`else
+    wire obs_arready = arready;
 `endif
 
     // ----------------------------------------------------------------
@@ -353,7 +371,28 @@ module fv_axi2umi #(
     // starts with a response already standing for a burst that was
     // never asked for, and every downstream law becomes a statement
     // about an environment no UMI device could be.
+    //
+    // A read may be answered as soon as the request stands on the UMI
+    // port, before it is accepted: README 4.2 does not forbid it, and
+    // umi_endpoint does it on a multi-beat read (umi_endpoint.v:24-28).
+    // One answer is owed per request, so a device that has given all of
+    // it stays quiet while the request still stands.
+    wire [4:0] req_op  = req_cmd[UMI_OPCODE_MSB:UMI_OPCODE_LSB];
     wire [4:0] resp_op = resp_cmd[UMI_OPCODE_MSB:UMI_OPCODE_LSB];
+    wire rd_stands = req_valid & (req_op == UMI_REQ_READ);
+    wire rd_last   = r_fire & (beats == burst_len);
+
+    reg rd_owed;        // accepted, last beat not returned yet
+    reg rd_answered;    // last beat returned, not accepted yet
+    always @(posedge clk or negedge nreset)
+        if (!nreset) begin
+            rd_owed <= 1'b0; rd_answered <= 1'b0;
+        end else if (rd_stands & req_ready) begin
+            rd_owed <= ~(rd_answered | rd_last); rd_answered <= 1'b0;
+        end else if (rd_last) begin
+            rd_owed <= 1'b0; rd_answered <= rd_stands;
+        end
+
     wire aw_fire = awvalid & awready;
     wire b_fire  = obs_bvalid & bready;
 
@@ -374,7 +413,8 @@ module fv_axi2umi #(
     always @(*)
         if (resp_valid)
             m_axi_resp_owed : assume ((resp_op == UMI_RESP_READ)
-                                      ? burst_open : wr_owed);
+                                      ? (rd_owed | (rd_stands & ~rd_answered))
+                                      : wr_owed);
 
     // A UMI device answers with a response opcode. axi2umi demuxes the
     // response to its read or write half on that opcode, so leaving it
@@ -385,32 +425,15 @@ module fv_axi2umi #(
             m_axi_resp_kind : assume ((resp_op == UMI_RESP_READ)
                                       || (resp_op == UMI_RESP_WRITE));
 
-    // ONE READ BURST AT A TIME. axird2umi keeps a single ar_id register
-    // (axird2umi.v:147) and drives s_axi_rid from it (:185), while
-    // s_axi_arready is just uhost_req_ready (:154) with no term for
-    // whether a burst is still returning. So a manager that issues a
-    // second AR before the first burst completes -- which AXI4 permits,
-    // that is what the ID field is for -- overwrites ar_id and RID
-    // changes under a standing RVALID.
-    //
-    // The block header claims "RID held constant for all beats"
-    // (axird2umi.v:58). That holds for one burst at a time and not
-    // otherwise. The green rows assume the condition; the hazard row
-    // withdraws it and the pinned row requires the failure.
-`ifndef FV_AXI_MULTI
-    always @(*)
-        m_axi_one_read : assume (!(ar_fire & burst_open));
-`endif
-
     // The integration condition axird2umi.v:22-23 states: the UMI device
     // closes the message on the beat that completes the burst. The
     // hazard row withdraws this.
     //
     // It is stated over the DEVICE's EOM bit, which is free stimulus
     // here, and never over s_axi_rlast. The two are one assign apart
-    // (axird2umi.v:188), so constraining the output would make
+    // (axird2umi.v:221), so constraining the output would make
     // AXI_rlast_count below a restatement of this line rather than a
-    // check of the path between them: an inverted :188 would then still
+    // check of the path between them: an inverted :221 would then still
     // satisfy both, because the solver would simply pick the EOM that
     // makes the equality hold.
 `ifndef FV_AXI_ANYEOM
@@ -473,6 +496,16 @@ module fv_axi2umi #(
                                   || (rlast == rlast_d));
         end
 
+    // No read data before the read is accepted, and one read at a time.
+    // The manager is free to offer the next AR whenever it likes, that is
+    // what the ID is for. This block has one ar_id register, and the burst
+    // model above has one burst_id, so both rest on the second law.
+    always @(posedge clk)
+        if (nreset & f_past_exists) begin
+            AXI_r_after_ar : assert (!obs_rvalid || burst_open);
+            a_axi_one_read : assert (!(arvalid & obs_arready & burst_open));
+        end
+
     // RID is the ARID of the burst being returned
     always @(posedge clk)
         if (nreset & f_past_exists & rvalid & burst_open)
@@ -499,6 +532,10 @@ module fv_axi2umi #(
             c_axi_wlast  : cover (wvalid & wready & wlast);
             c_axi_b      : cover (obs_bvalid & bready);
             c_axi_req    : cover (req_valid & req_ready);
+            // the next AR offered while a burst returns, and held off
+            c_axi_ar_held : cover (arvalid & ~arready & burst_open);
+            // a beat returned while its request is still not accepted
+            c_axi_early  : cover (r_fire & rd_stands & ~req_ready);
         end
 `ifdef FV_AXI_ANYEOM
     always @(posedge clk)
@@ -507,12 +544,6 @@ module fv_axi2umi #(
             // device miscounted and the block passed it straight on
             c_axi_short : cover (r_fire & rlast & burst_open
                                  & (beats != burst_len));
-`endif
-`ifdef FV_AXI_MULTI
-    always @(posedge clk)
-        if (nreset & f_past_exists)
-            // a second read burst accepted while the first is returning
-            c_axi_multi : cover (ar_fire & burst_open);
 `endif
 `endif
 
